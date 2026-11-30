@@ -39,6 +39,7 @@ type View = {
   blocked: boolean; // CENSUS_SAVED_LOGIN=off
   status: StatusNote | null;
   did: string; // what the last button press did
+  why?: string; // and, when it failed, what went wrong
   mail?: { on: boolean; plan: { address: string; every: Every }[]; self: string; here: boolean };
   error?: string;
 };
@@ -155,7 +156,7 @@ function page(v: View): string {
   const button = (turn: "on" | "off", label: string, primary: boolean) =>
     `<form method="post" action="/api/census/job"><input type="hidden" name="turn" value="${turn}"><button type="submit"${primary ? ' class="primary"' : ""}>${label}</button></form>`;
   const home = '<a href="/">Back to the dashboard</a>';
-  const did = DID[v.did] ? `<p class="did" role="status">${esc(DID[v.did])}</p>` : "";
+  const did = DID[v.did] ? `<p class="did" role="status">${esc(DID[v.did])}${v.why ? ` What went wrong: ${esc(v.why)}.` : ""}</p>` : "";
 
   let title = "Census job";
   let body = "";
@@ -284,6 +285,7 @@ const blank = (did = ""): View => ({ signedIn: false, on: false, usable: false, 
 export async function GET(req: NextRequest) {
   const notionToken = process.env.NOTION_TOKEN;
   const did = req.nextUrl.searchParams.get("did") || "";
+  const why = (req.nextUrl.searchParams.get("why") || "").replace(/[^\x20-\x7e]/g, "").slice(0, 90);
   const board = await boardClient(req);
   // nothing about the job is shown to a browser that is not the signed-in dashboard
   if (!board) return show(req, blank(did), 401);
@@ -298,6 +300,7 @@ export async function GET(req: NextRequest) {
       usable: !!savedLogin(mem),
       blocked: !savedLoginOn(),
       status: mem.status.data,
+      why,
       did,
       mail: { on: mailIsOn(mem), plan: mailPlan(mem), self: await mailboxOf(board), here: canMail() },
     },
@@ -314,28 +317,31 @@ export async function GET(req: NextRequest) {
 // touching what the job remembers. The subject says "Test", so the real one
 // for the day still goes out: the job looks in Sent for the day's exact
 // subject before it sends (daily.ts).
-async function sendTest(board: Gmail, every: Every): Promise<boolean> {
+// `why` says what went wrong, in a few words, for the page.
+async function sendTest(board: Gmail, every: Every): Promise<{ ok: boolean; why: string }> {
   const list = await listReports(board);
   for (let i = 0; i < list.ids.length; i++) {
     const ref = await reportAt(board, list.ids[i]);
     if (!ref) continue;
     const bytes = await workbookOf(board, ref);
-    if (!bytes) return false;
+    if (!bytes) return { ok: false, why: "the workbook did not download" };
     const report = await buildFor(board, every, ref, readWorkbook(bytes), list.ids.slice(i + 1), true);
     const self = await mailboxOf(board);
-    if (!report || !self) return false;
+    if (!report) return { ok: false, why: "nothing in the report to send" };
+    if (!self) return { ok: false, why: "Gmail did not say whose mailbox this is" };
     const draft = await draftDaily(report, { every });
-    return (await sendDraft(board, { ...draft, subject: `Test: ${draft.subject}` }, [self])).ok;
+    const out = await sendDraft(board, { ...draft, subject: `Test: ${draft.subject}` }, [self]);
+    return { ok: out.ok, why: out.ok ? "" : `gmail ${out.status}${out.reason ? ` ${out.reason}` : ""}` };
   }
-  return false;
+  return { ok: false, why: list.status === 200 ? "no census report in the inbox" : `gmail ${list.status} listing the inbox` };
 }
 
 export async function POST(req: NextRequest) {
   const notionToken = process.env.NOTION_TOKEN;
-  const done = (did: string, status = 200) =>
+  const done = (did: string, status = 200, why = "") =>
     wantsPage(req)
-      ? NextResponse.redirect(new URL(`/api/census/job?did=${did}`, req.url), 303)
-      : NextResponse.json({ did }, { status, headers: { "Cache-Control": "no-store" } });
+      ? NextResponse.redirect(new URL(`/api/census/job?did=${did}${why ? `&why=${encodeURIComponent(why)}` : ""}`, req.url), 303)
+      : NextResponse.json({ did, ...(why ? { why } : {}) }, { status, headers: { "Cache-Control": "no-store" } });
 
   // a form on another site must not be able to flip this
   const origin = req.headers.get("origin");
@@ -392,10 +398,11 @@ export async function POST(req: NextRequest) {
     if (!canMail()) return done("mail-not-here", 409);
     const which: Every = every[0] === "week" || every[0] === "month" ? every[0] : "day";
     try {
-      return (await sendTest(board, which)) ? done("mail-test") : done("mail-test-failed", 502);
+      const out = await sendTest(board, which);
+      return out.ok ? done("mail-test") : done("mail-test-failed", 502, out.why);
     } catch (e) {
       console.error("census mail test", e);
-      return done("mail-test-failed", 502);
+      return done("mail-test-failed", 502, String((e as Error)?.message || e).slice(0, 80));
     }
   }
   return done("", 400);
