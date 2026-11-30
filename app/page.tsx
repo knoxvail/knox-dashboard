@@ -4217,18 +4217,22 @@ function Dashboard() {
       try {
         let wrote = 0;
         let mailed = false;
+        let refused = false;
         for (let pass = 0; pass < 8 && !stopped; pass++) {
           const r = await fetch(light ? "/api/census/sync?light=1" : "/api/census/sync", { cache: "no-store" });
           if (!r.ok) return;
           const d = await r.json();
           wrote += d.written || 0;
           mailed = mailed || d.mail === "sent";
+          refused = refused || d.mail === "failed";
           if (!d.remaining) {
             if (wrote > 0 && d.latest) {
               const when = new Date(`${d.latest.date}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-              toast(`Census logged through ${when}: ${d.latest.total} in the Health Center`);
+              toast(`Census logged through ${when}: ${d.latest.total} on the billed census`);
             }
-            if (mailed) toast("Daily census email sent");
+            if (mailed) toast("Census email sent");
+            // a send that failed is retried on the next check; the job page says why
+            else if (refused) toast("Census email did not send. The census job page says why.");
             return;
           }
         }

@@ -5,6 +5,7 @@ import { censusDays, readWorkbook, type Sheet } from "../parse";
 import { archiveCensusRow, createCensusDay, loadCensus, sameDay, updateCensusDay, type CensusRow } from "../shared";
 import { mailIsOn, mailPlan, readMemory, rememberLogin, savedLogin, saveStatus, saveStatusFresh, type Memory, type StatusNote } from "../vault";
 import { buildDaily, buildFor, canMail, centralDate, draftDaily, isDue, listReports, periodOf, recipients, reportAt, sendDraft, sentAlready, workbookOf, type ReportRef } from "../daily";
+import { shortDay } from "../chart";
 
 // Pulls the newest census report out of the Triad inbox, logs it, and sends
 // the census email for it: the one that goes with every report, and the
@@ -68,6 +69,20 @@ const claimOf = (s?: string) => {
 // how long a run waits for a rival's claim to land before it reads its own back
 const settleMs = () => Number(process.env.CENSUS_MAIL_SETTLE_MS || 3000);
 
+// The email log in census-status: one short line per event, the last dozen
+// kept, shown on the job page. "11/24 09:13 Friday email failed: gmail 403
+// insufficientPermissions". Times are Central.
+const LOG_LINES = 12;
+function logStamp(ms: number): string {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(new Date(ms))
+      .map((x) => [x.type, x.value])
+  );
+  return `${p.month}/${p.day} ${p.hour}:${p.minute}`;
+}
+const withLog = (log: unknown, lines: string[]) => [...(Array.isArray(log) ? log.filter((l) => typeof l === "string") : []), ...lines].slice(-LOG_LINES);
+
 // Sends the emails for one report, unless another run already has: the one
 // that goes with every report, then the weekly and the monthly when this
 // report opens a new week or month (see daily.ts). Returns what happened and
@@ -109,17 +124,29 @@ async function mailOut(
   const rival = claimOf(fresh.status.data.mailing);
   if (rival && rival.id === found.id && Date.now() - rival.at < MAIL_CLAIM_MS) return skipped();
 
+  // The claim goes in with a "start" line in the log. Only the run whose
+  // claim survives writes the log after this, so a run that dies part way
+  // shows as a start with nothing after it.
   const claim = `${found.id}@${new Date(Date.now()).toISOString()}#${Math.random().toString(36).slice(2, 10)}`;
-  await saveStatus(notionToken, mem, { mailing: claim });
+  const start = `${logStamp(Date.now())} start, ${shortDay(centralDate(found.sent))} report`;
+  await saveStatus(notionToken, mem, { mailing: claim, mailLog: withLog(mem.status.data.mailLog, [start]) });
   await new Promise((r) => setTimeout(r, settleMs()));
   const settled = await readMemory(notionToken);
   if (!settled || settled.status.data.mailing !== claim || settled.status.data.mailed === found.id) return skipped();
   mem.status = settled.status;
   mem.mail = settled.mail;
 
+  // what this run did, for the log
+  const lines: string[] = [];
+  const say = (what: string) => {
+    lines.push(`${logStamp(Date.now())} ${what}`.slice(0, 100));
+  };
+  const log = () => withLog(mem.status.data.mailLog, lines);
+  const refusal = (out: { status: number; reason?: string }) => `gmail ${out.status}${out.reason ? ` ${out.reason}` : ""}`;
+
   const failed = (why: string) => ({
     result: "failed" as const,
-    patch: { mailing: "", mailNote: why, mailTry: `${found.id}#${triesFor(mem.status.data, found.id) + 1}` },
+    patch: { mailing: "", mailNote: why, mailTry: `${found.id}#${triesFor(mem.status.data, found.id) + 1}`, mailLog: log() },
   });
   // the weekly and monthly emails that are finished, kept even when a later step fails
   const done: Partial<StatusNote> = {};
@@ -129,19 +156,30 @@ async function mailOut(
   };
   try {
     const daily = await buildDaily(gm, found, book, olderIds);
-    if (!daily) return failed("nothing_to_send");
+    if (!daily) {
+      say("nothing to send");
+      return failed("nothing_to_send");
+    }
     const plan = mailPlan(mem);
     const to = await recipients(gm, plan.filter((p) => p.every === "day").map((p) => p.address));
-    if (!to.length) return failed("no_mailbox");
+    if (!to.length) {
+      say("Gmail did not say whose mailbox this is");
+      return failed("no_mailbox");
+    }
     const draft = await draftDaily(daily);
     let sent = 0;
     let graph = true;
 
     // 1. the email that goes with every report. Already in Sent: it went
     // out, whatever the note says.
-    if (!(await sentAlready(gm, draft.subject))) {
+    if (await sentAlready(gm, draft.subject)) say("every-report email was already in Sent");
+    else {
       const out = await sendDraft(gm, draft, to);
-      if (!out.ok) return failed(`gmail_said_${out.status}`);
+      if (!out.ok) {
+        say(`every-report email failed: ${refusal(out)}`);
+        return failed(`gmail_said_${out.status}`);
+      }
+      say(`every-report email sent to ${to.length}`);
       sent++;
       graph = out.chart;
     }
@@ -158,13 +196,22 @@ async function mailOut(
         continue;
       }
       const people = plan.filter((p) => p.every === every).map((p) => p.address);
+      const label = every === "week" ? "Friday" : "monthly";
       if (people.length) {
         const report = await buildFor(gm, every, found, book, olderIds);
-        if (!report) return failedPart("nothing_to_send");
+        if (!report) {
+          say(`${label} email: nothing to send`);
+          return failedPart("nothing_to_send");
+        }
         const slow = await draftDaily(report, { every, png: draft.png });
-        if (!(await sentAlready(gm, slow.subject))) {
+        if (await sentAlready(gm, slow.subject)) say(`${label} email was already in Sent`);
+        else {
           const out = await sendDraft(gm, slow, people);
-          if (!out.ok) return failedPart(`${key}_gmail_said_${out.status}`);
+          if (!out.ok) {
+            say(`${label} email failed: ${refusal(out)}`);
+            return failedPart(`${key}_gmail_said_${out.status}`);
+          }
+          say(`${label} email sent to ${people.length}`);
           sent++;
           done[every === "week" ? "weeklyAt" : "monthlyAt"] = new Date(Date.now()).toISOString();
         }
@@ -173,7 +220,7 @@ async function mailOut(
       done[key] = period;
     }
 
-    const finished = { ...done, mailed: found.id, mailing: "", mailTry: "" };
+    const finished = { ...done, mailed: found.id, mailing: "", mailTry: "", mailLog: log() };
     if (!sent) return skipped(finished);
     return {
       result: "sent",
@@ -181,6 +228,7 @@ async function mailOut(
     };
   } catch (e) {
     console.error("census mail", e);
+    say(`stopped: ${String((e as Error)?.message || e).slice(0, 60)}`);
     return failedPart("mail_failed");
   }
 }
@@ -335,6 +383,10 @@ export async function GET(req: NextRequest) {
     let mail: "sent" | "failed" | "skipped" | undefined;
     let mailPatch: Partial<StatusNote> = mailStale ? { mailed: found.id } : {};
     if (mailDue && mem) {
+      // Write down that the report is in the log before the slow part. If the
+      // email step dies (the time limit, a crash), the next run goes straight
+      // to the email instead of re-reading the whole log first.
+      if (complete && !logged) await note({ checked: stamp(), by, report: found.id, reportDate, through: latest?.date, note: "ok" });
       const out = await mailOut(gm, notionToken, mem, found, book, list.ids.slice(at + 1));
       mail = out.result;
       mailPatch = out.patch;

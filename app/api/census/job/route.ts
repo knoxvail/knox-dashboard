@@ -115,6 +115,8 @@ function mailSection(v: View, jobOn: boolean): string {
       has("week") && s.weeklyAt ? `The Friday email last went out ${esc(centralTime(s.weeklyAt))}.` : "",
       has("month") && s.monthlyAt ? `The monthly email last went out ${esc(centralTime(s.monthlyAt))}.` : "",
     ].filter(Boolean);
+    // the email log, newest first
+    const recent = (Array.isArray(s.mailLog) ? s.mailLog : []).filter((l) => typeof l === "string").slice(-6).reverse();
     // everyone on the list, then one empty row to add someone
     const rows = [...m.plan, ...(m.plan.length < 12 ? [{ address: "", every: "day" as Every }] : [])];
     const row = (p: { address: string; every: Every }, i: number) =>
@@ -129,6 +131,7 @@ function mailSection(v: View, jobOn: boolean): string {
         : "<p>The census job is off, so it only goes out while your dashboard is open: within ten minutes of the report in the morning, or the moment you open the dashboard later in the day.</p>") +
       `<p>${sent ? `Last sent ${esc(sent)}${s.mailedTo ? `, to ${s.mailedTo} ${s.mailedTo === 1 ? "person" : "people"}` : ""}.` : "None sent yet. The first one goes out with the next new report."}${slow.length ? ` ${slow.join(" ")}` : ""}</p>` +
       (bad ? `<p class="did">${esc(bad)}</p>` : "") +
+      (recent.length ? `<details class="log"><summary>Recent email activity</summary><ul>${recent.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></details>` : "") +
       `<form method="post" action="/api/census/job" class="field">` +
       `<input type="hidden" name="turn" value="mail-to">` +
       `<fieldset><legend>Who else gets it</legend>` +
@@ -225,10 +228,14 @@ function page(v: View): string {
     .who-row + .who-row { margin-top: 18px; }
   }
   .hint { color: GrayText; margin: 8px 0 12px; }
+  details.log { margin: 0 0 6px; }
+  details.log summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
+  details.log ul { margin: 2px 0 0; padding-left: 22px; color: GrayText; font-variant-numeric: tabular-nums; }
+  details.log li { margin: 2px 0; }
   button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid CanvasText; background: Canvas; color: CanvasText; cursor: pointer; }
   button.primary { background: CanvasText; color: Canvas; }
   a { color: LinkText; }
-  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid Highlight; outline-offset: 3px; }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid Highlight; outline-offset: 3px; }
 </style>
 </head>
 <body>

@@ -16,6 +16,12 @@ import { chartAlt, shortDay } from "./chart";
 // a "show images" step and still opens years later.
 //
 // Counts only. Nothing about a resident is in here.
+//
+// The number is the billing office's census, the TOTAL HC row of its daily
+// sheet: residents billed for the day. Some of them can be out of the
+// building (at the hospital with the bed held, or billed for the day they
+// left), so it is never called a head count or "in house". The building
+// keeps its own head count, by shift, for staffing.
 
 export type DailyReport = {
   reportDate: string; // the day the report was sent, Central
@@ -122,7 +128,8 @@ function parts(r: DailyReport, every: Every) {
     moved,
     uneven,
     day: `${dated(now.date)}, ${utc(now.date).getUTCFullYear()}`,
-    headline: delta === null ? "in house." : `in house, ${change(delta)} since ${from}.`,
+    headline: delta === null ? "on the billed census." : `on the billed census, ${change(delta)} since ${from}.`,
+    meaning: "Residents billed for the day, from the billing office's report. Some may be out of the building, so this is not a head count.",
     movesTitle: from ? `Since ${from}` : "Moves",
     footnote: "Hospital stays and billing days also change the count.",
     source: `From the census report sent ${sentTime(r.sentAt)} Central.`,
@@ -135,7 +142,7 @@ export function composeDaily(r: DailyReport, opts: { chartCid: string | null; ev
   const p = parts(r, every);
   const { now, moves } = r;
 
-  const subject = `${name.subject}: ${now.total} in house${p.delta === null ? "" : `, ${change(p.delta)}`} (${dated(now.date)})`;
+  const subject = `${name.subject}: ${now.total} billed${p.delta === null ? "" : `, ${change(p.delta)}`} (${dated(now.date)})`;
 
   const preheader =
     p.payers.map((l) => `${l.value} ${l.label.toLowerCase().replace("medicaid", "Medicaid")}`).join(", ") +
@@ -151,6 +158,7 @@ export function composeDaily(r: DailyReport, opts: { chartCid: string | null; ev
     `${name.title}, ${p.day}`,
     "",
     `${now.total} ${p.headline}`,
+    p.meaning,
     "",
     ...p.payers.map(row),
     "",
@@ -175,7 +183,7 @@ export function composeDaily(r: DailyReport, opts: { chartCid: string | null; ev
   const ledger = (lines: Line[]) =>
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;border-bottom:1px solid ${RULE};">${lines.map(line).join("")}</table>`;
 
-  const headline = p.delta === null ? esc(p.headline) : `in house, <b style="font-weight:600;">${esc(change(p.delta))}</b> since ${esc(p.from)}.`;
+  const headline = p.delta === null ? esc(p.headline) : `on the billed census, <b style="font-weight:600;">${esc(change(p.delta))}</b> since ${esc(p.from)}.`;
 
   const chart = opts.chartCid
     ? `<tr><td style="${cap}color:${MUTED};padding:0 0 8px;">Last ${r.series.length} days</td></tr>` +
@@ -204,7 +212,8 @@ export function composeDaily(r: DailyReport, opts: { chartCid: string | null; ev
 </tr></table>
 </td></tr>
 <tr><td style="font-family:${FONT};font-size:68px;line-height:68px;font-weight:600;letter-spacing:-0.02em;color:${INK};padding:24px 0 4px;">${now.total}</td></tr>
-<tr><td style="font-family:${FONT};font-size:18px;line-height:27px;color:${INK};padding:0 0 24px;">${headline}</td></tr>
+<tr><td style="font-family:${FONT};font-size:18px;line-height:27px;color:${INK};padding:0 0 6px;">${headline}</td></tr>
+<tr><td style="font-family:${FONT};font-size:16px;line-height:24px;color:${MUTED};padding:0 0 22px;">${esc(p.meaning)}</td></tr>
 ${chart}
 <tr><td>${ledger(p.payers)}</td></tr>
 <tr><td style="${cap}color:${MUTED};padding:24px 0 8px;">${esc(p.movesTitle)}</td></tr>
@@ -268,16 +277,24 @@ export function mimeMessage(m: { to: string[]; subject: string; text: string; ht
   ].join("\r\n");
 }
 
+// `reason` is Gmail's own word for a refusal ("insufficientPermissions",
+// "rateLimitExceeded", ...), kept for the email log on the job page.
 export async function sendMail(
   gm: Gmail,
   m: { to: string[]; subject: string; text: string; html: string; png: Uint8Array | null }
-): Promise<{ ok: boolean; status: number }> {
-  if (!m.to.length) return { ok: false, status: 0 };
+): Promise<{ ok: boolean; status: number; reason?: string }> {
+  if (!m.to.length) return { ok: false, status: 0, reason: "no recipients" };
   try {
     const raw = Buffer.from(mimeMessage(m), "utf8").toString("base64url");
     const r = await gm.post("/users/me/messages/send", { raw });
-    return { ok: r.ok, status: r.status };
-  } catch {
-    return { ok: false, status: 0 };
+    if (r.ok) return { ok: true, status: r.status };
+    let reason = "";
+    try {
+      const e = (await r.json())?.error;
+      reason = String(e?.errors?.[0]?.reason || e?.status || e?.message || "");
+    } catch {}
+    return { ok: false, status: r.status, reason: reason.slice(0, 60) };
+  } catch (e) {
+    return { ok: false, status: 0, reason: String((e as Error)?.message || e).slice(0, 60) };
   }
 }

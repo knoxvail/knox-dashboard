@@ -188,6 +188,16 @@ Blake asked for those tracked daily so trends show.
   off, and a "Send me one now" button for each version are all on
   `/api/census/job`; the addresses and schedules live in the `census-mail`
   block, never in the code. Details that matter:
+  - The number is the billing office's billed census (the TOTAL HC row):
+    residents billed for the day. Some of them can be out of the building,
+    so the emails and pages say "billed" and "billed census", never "in
+    house" and never a head count. The building keeps its own head count by
+    shift for staffing; this is not that.
+  - Every send leaves a line in `mailLog` in `census-status` (the last
+    twelve, Central time), shown on the job page under "Recent email
+    activity": a start line, then each email sent, found already in Sent,
+    or refused with Gmail's own reason. A start line with nothing after it
+    means the run died part way. Read this first when an email is missing.
   - It compares two reports, the new one and the one before it. A morning
     report shows last night's count carried forward, and the day's arrivals
     and departures are only written in by the next morning. So the change

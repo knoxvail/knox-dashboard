@@ -54,6 +54,10 @@ export type StatusNote = {
   mailing?: string; // "<report id>@<time>": a run has claimed the send
   mailTry?: string; // "<report id>#<n>": failed sends for that report; it stops trying at five
   mailNote?: string; // "sent", or what stopped the last send
+  // the last few email events, oldest first, e.g. "11/24 09:13 week failed:
+  // gmail 403 insufficientPermissions". A run that dies part way leaves its
+  // "start" line with nothing after it.
+  mailLog?: string[];
   // the slower schedules (see daily.ts): which period's email is done, and when it went
   weekly?: string; // the Friday, YYYY-MM-DD, that starts the week whose email is done
   weeklyAt?: string;
@@ -153,9 +157,14 @@ export async function readMemory(token: string): Promise<Memory | null> {
 }
 
 async function write(token: string, slot: Slot<LoginNote | StatusNote | MailNote>): Promise<boolean> {
+  // Notion takes at most 2000 characters in one piece of text, and refuses
+  // the whole write past that. A note that grew past it would stop every
+  // status write, and with it the claim that lets an email go out, so long
+  // notes go in as several pieces (readMemory joins them back).
+  const text = JSON.stringify(slot.data, null, 2);
   const code = {
     language: "json",
-    rich_text: [{ type: "text", text: { content: JSON.stringify(slot.data, null, 2) } }],
+    rich_text: (text.match(/[\s\S]{1,1800}/g) || [""]).map((content) => ({ type: "text", text: { content } })),
     caption: [{ type: "text", text: { content: CAPTIONS[slot.data.kind] } }],
   };
   try {

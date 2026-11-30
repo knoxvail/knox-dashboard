@@ -257,7 +257,7 @@ export async function sentAlready(gm: Gmail, subject: string): Promise<boolean> 
   return false;
 }
 
-export async function sendDraft(gm: Gmail, draft: Draft, to: string[]): Promise<{ ok: boolean; status: number; chart: boolean }> {
+export async function sendDraft(gm: Gmail, draft: Draft, to: string[]): Promise<{ ok: boolean; status: number; reason?: string; chart: boolean }> {
   const sent = await sendMail(gm, { to, ...draft });
   return { ...sent, chart: !!draft.png };
 }
