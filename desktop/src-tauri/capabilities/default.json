@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Window commands only. The page in the main window comes from the hosted site, and Tauri counts the frontendDist and devUrl addresses as the app's own pages, so every permission here is handed to that site. It gets what it needs to stand in for the title bar (drop it, show the window, minimize, maximize, close, drag) and nothing else: no files, no shell, no other windows.",
+  "windows": ["main"],
+  "permissions": [
+    "core:window:allow-set-decorations",
+    "core:window:allow-show",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}
