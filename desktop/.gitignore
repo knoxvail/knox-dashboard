@@ -7,6 +7,6 @@ src-tauri/target/
 # Files Tauri writes during a build
 src-tauri/gen/
 
-# The brown noise loop for the Noise key. It is cut from a recording that is
-# not ours to publish, and this repo is public, so it stays on this computer.
+# The background sounds and the key click. They are cut from recordings that are
+# not ours to publish, and this repo is public, so they stay on this computer.
 src-tauri/sounds/

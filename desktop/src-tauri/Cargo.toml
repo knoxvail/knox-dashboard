@@ -24,5 +24,13 @@ tauri = { version = "2.13.1", features = [] }
 # Used only from Rust, to hand links to the default browser. It is not
 # registered as a plugin, so the page gets no command from it.
 tauri-plugin-opener = "2"
-# Turns the brown noise loop into the data: URL handed to the page.
+# A second start brings up the window that is already open. No commands for the
+# page here either.
+tauri-plugin-single-instance = "2"
+# Turns the sounds into the data: URLs handed to the page.
 base64 = "0.22"
+
+# Keeps the window see-through behind other apps (stay_see_through in
+# src/lib.rs). The same version Tauri uses, so the window handles match.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

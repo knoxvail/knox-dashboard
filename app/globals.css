@@ -25,6 +25,7 @@
   --color-wash: color-mix(in oklab, var(--color-ink) 4%, transparent);
   --color-wash-2: color-mix(in oklab, var(--color-ink) 7%, transparent);
   --color-wash-3: color-mix(in oklab, var(--color-ink) 12%, transparent);
+  --color-rail: color-mix(in oklab, var(--color-ink) 30%, transparent);
   --color-grid: color-mix(in oklab, var(--color-ink) 4%, transparent);
   --color-scrim: color-mix(in oklab, var(--color-paper-3) 55%, transparent);
   --color-shadow: color-mix(in oklab, var(--color-paper-3) 90%, transparent);
@@ -108,8 +109,16 @@ kbd { font-family: var(--font-body); font-size: var(--text-sm); padding: 0 var(-
 .btn::before { content: ""; position: absolute; inset: -5px; }
 .btn:hover { background: var(--color-wash-2); color: var(--color-ink); border-color: var(--glass-hi); }
 .btn:active:not(:disabled) { background: var(--color-wash-3); }
-/* a key that latches (Noise, Clicks, Focus) stays pressed in while it is on */
+/* a key that latches (Clicks, Focus) stays pressed in while it is on */
 .btn[aria-pressed="true"] { background: var(--color-wash-3); border-color: var(--glass-hi); color: var(--color-ink); }
+/* the background sounds: keys joined side by side like a radio's, where one
+   going down lets the last one up. The key that is down lies over its
+   neighbour's edge, so its lighter border shows whole. */
+.bank { display: flex; flex-shrink: 0; }
+.bank .btn + .btn { margin-left: -1px; }
+.bank .btn::before { inset: -5px 0; }
+.bank .btn:hover, .bank .btn[aria-pressed="true"] { z-index: 1; }
+.bank .btn:focus-visible { z-index: 2; }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .btn[aria-busy="true"] { cursor: progress; }
 .btn--primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); }
@@ -187,9 +196,10 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .cc-nav button[aria-current="page"]::before, .cc-nav button[aria-current="page"] .fig { color: color-mix(in oklab, var(--color-paper) 58%, var(--color-ink)); }
 .cc-nav .fig { font-size: var(--text-xs); }
 
-/* The player in the strip: the cover, what is on, the three keys, the place in
-   the track and the volume. The cover and the name open the full player. */
-.strip { flex: 1; display: grid; grid-template-columns: minmax(10rem, 1.15fr) auto minmax(9rem, 1.2fr) minmax(9rem, 0.7fr); align-items: center; gap: var(--space-lg); min-width: 0; padding-right: var(--pad); }
+/* The player in the strip: the cover, what is on, the three keys, a line for
+   the place in the track and a short one for the volume. The cover and the name
+   open the full player. */
+.strip { flex: 1; display: grid; grid-template-columns: minmax(10rem, 1.4fr) auto minmax(5rem, 1fr) 6.5rem; align-items: center; gap: var(--space-lg); min-width: 0; padding-right: var(--pad); }
 .strip .what { align-self: stretch; display: flex; align-items: center; gap: var(--space-sm); min-width: 0; padding: 0 var(--space-xs) 0 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out); }
 .strip .what:hover { background: var(--color-wash-2); }
 .strip .what:active { background: var(--color-wash-3); }
@@ -200,30 +210,28 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .strip .t { font-size: var(--text-md); color: var(--color-ink); }
 .strip .a { font-size: var(--text-sm); color: var(--color-muted); }
 .strip .ctl { display: flex; }
-.strip .level { justify-self: end; width: 100%; max-width: 14rem; }
 .strip--off { display: flex; justify-content: flex-end; gap: var(--space-sm); }
 .strip--off p { margin: 0; max-width: none; font-size: var(--text-sm); color: var(--color-muted); }
 
 /* What slides: the place in the track and the volume. Both are real sliders,
    so a drag, a click along the scale and the arrow keys all work. */
-.trackbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-sm); min-width: 0; }
-.trackbar .run { display: grid; align-items: center; min-width: 0; height: 30px; }
-.trackbar .run > * { grid-area: 1 / 1; min-width: 0; }
-.trackbar input { position: relative; width: 100%; height: 100%; margin: 0; -webkit-appearance: none; appearance: none; background: none; cursor: pointer; }
-.trackbar input::-webkit-slider-runnable-track { height: 20px; background: none; }
-.trackbar input::-webkit-slider-thumb { -webkit-appearance: none; width: 2px; height: 20px; background: var(--color-accent); }
-.trackbar input::-moz-range-track { height: 20px; background: none; }
-.trackbar input::-moz-range-thumb { width: 2px; height: 20px; border: 0; border-radius: 0; background: var(--color-accent); }
-.trackbar input:disabled { cursor: default; opacity: 0; }
 .level { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; }
 .level label { font-size: var(--text-sm); color: var(--color-muted); }
 .level .fig { min-width: 3ch; text-align: right; }
-.fader { --cap: 8px; --rail: linear-gradient(90deg, var(--color-ink-2) calc(var(--cap) / 2 + (100% - var(--cap)) * var(--at)), var(--color-rule-3) 0); flex: 1; min-width: 0; height: 30px; margin: 0; -webkit-appearance: none; appearance: none; background: none; cursor: pointer; }
+.fader { --cap: 8px; --rail: linear-gradient(90deg, var(--color-ink-2) calc(var(--cap) / 2 + (100% - var(--cap)) * var(--at)), var(--color-rail) 0); flex: 1; min-width: 0; height: 30px; margin: 0; -webkit-appearance: none; appearance: none; background: none; cursor: pointer; }
 .fader::-webkit-slider-runnable-track { height: 2px; background: var(--rail); }
 .fader::-webkit-slider-thumb { -webkit-appearance: none; width: var(--cap); height: 18px; margin-top: -8px; background: var(--color-ink); }
 .fader::-moz-range-track { height: 2px; background: var(--rail); }
 .fader::-moz-range-thumb { width: var(--cap); height: 18px; border: 0; border-radius: 0; background: var(--color-ink); }
 .fader:disabled { opacity: 0.4; cursor: not-allowed; }
+/* The place in the track is a bare line. Its needle comes up under the pointer
+   or the keyboard, when there is something to hold. */
+.fader--line { --cap: 2px; flex: none; width: 100%; }
+.fader--line:not(:hover, :active, :focus-visible)::-webkit-slider-thumb { background: transparent; }
+.fader--line:not(:hover, :active, :focus-visible)::-moz-range-thumb { background: transparent; }
+.fader--line::-webkit-slider-thumb { background: var(--color-accent); }
+.fader--line::-moz-range-thumb { background: var(--color-accent); }
+.fader--line:disabled { cursor: default; }
 
 /* Today: the day's six, numbered, in one strip. */
 .cc-today { display: grid; grid-template-columns: 9rem minmax(0, 1fr); min-height: 7rem; max-height: 12.5rem; overflow: hidden; border-bottom: 1px solid var(--glass-rim); }
@@ -511,7 +519,7 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .cc-deck { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-xs); }
   .cc-clock { justify-self: end; }
   .cc-clock time { font-size: 3.5rem; }
-  .cc-acts { grid-column: 1 / -1; justify-content: flex-start; }
+  .cc-acts { grid-column: 1 / -1; flex-wrap: wrap; justify-content: flex-start; }
   .cc-bar { flex-direction: column; }
   .cc-nav { overflow-x: auto; scrollbar-width: none; border-right: 0; border-bottom: 1px solid var(--glass-rim); }
   .cc-today { max-height: none; }
@@ -543,11 +551,10 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .player-side { border-left: 0; border-top: 1px solid var(--glass-rim); }
   .lists { height: auto; min-height: 0; max-height: 22rem; }
 }
-/* A strip with less room: the place in the track gives way first, so the name
-   of what is on can still be read. */
+/* Wide enough for one row on the deck, but only just: with the sound keys there,
+   Refresh is down to its mark. */
 @media (min-width: 75.01rem) and (max-width: 86rem) {
-  .strip { grid-template-columns: minmax(10rem, 1fr) auto minmax(9rem, 14rem); }
-  .strip > .trackbar { display: none; }
+  .bank ~ .btn .word { display: none; }
 }
 @media (max-width: 48rem) {
   .cc-deck { grid-template-columns: minmax(0, 1fr); }
@@ -560,7 +567,7 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .cc-today-cards { grid-auto-flow: row; }
   .today-card, .cc-today-empty { border-left: 0; border-top: 1px solid var(--glass-rim); }
   .strip { grid-template-columns: minmax(0, 1fr) auto; }
-  .strip > .trackbar, .strip > .level { display: none; }
+  .strip > .fader, .strip > .level { display: none; }
   .strip--off { justify-content: space-between; padding-left: var(--pad); }
   /* one column, each box its own height */
   .cc-main { grid-template-columns: minmax(0, 1fr); }

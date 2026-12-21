@@ -1,14 +1,17 @@
 "use client";
 
-// Sound for the board: brown noise under the work, and a soft click under the
-// keys. Both are switches on the deck, and each device keeps them as they
-// were left.
+// Sound for the board: a background sound to work to, and a soft click under
+// the keys. Both are switches on the deck.
 //
-// The brown noise is a recording that ships inside the desktop app only. It
-// is not ours to publish, so it is in neither the repo nor the site. The app
-// hands it to the page before any of the page's own scripts run, as
-// window.__dashboardSound.brownNoise (a data: URL). A browser has no such
-// thing, so there the Noise key does not show.
+// The background sounds are recordings that ship inside the desktop app only.
+// They are not ours to publish, so they are in neither the repo nor the site.
+// The app hands them to the page before any of the page's own scripts run, as
+// window.__dashboardSound.tracks (data: URLs, each with the part that loops).
+// A browser has no such thing, so there these keys do not show.
+//
+// Each time the app opens, the first of them, the brown noise, starts by
+// itself. Another sound, or none, is a choice for as long as the window stays
+// open: a reload or a trip to a sign-in page keeps it, a restart does not.
 //
 // The click comes the same way: the app hands over a recorded key click
 // (window.__dashboardSound.click, a short WAV), decoded as the deck mounts
@@ -16,19 +19,31 @@
 // click is made here from a few milliseconds of shaped noise: a sharp strike
 // as the key goes down, a softer one as it bottoms out.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+
+// The background sounds, in the order of their keys. The files read the same on
+// a loudness meter, but deep noise sounds far softer than rain or birdsong at
+// the same reading. `level` is what makes each as loud to the ear as the first
+// (worked out in the desktop README, under "Remaking a loop").
+const SOUNDS = [
+  { id: "brown", name: "Noise", what: "the brown noise", level: 1 },
+  { id: "rainforest", name: "Rainforest", what: "the rainforest", level: 0.14 },
+  { id: "meadow", name: "Meadow", what: "the meadow", level: 0.155 },
+] as const;
+type Sound = (typeof SOUNDS)[number];
+type SoundId = Sound["id"];
 
 type SoundWindow = Window & {
-  // loopStart and loopEnd (seconds) mark the part of the noise file that loops
-  __dashboardSound?: { brownNoise?: string; loopStart?: number; loopEnd?: number; click?: string };
+  // loopStart and loopEnd (seconds) mark the part of the file that loops
+  __dashboardSound?: { tracks?: Partial<Record<SoundId, { url: string; loopStart: number; loopEnd: number }>>; click?: string };
   webkitAudioContext?: typeof AudioContext;
 };
 
-const NOISE_KEY = "knox_noise";   // "1" while the noise is on
-const CLICKS_KEY = "knox_clicks"; // "0" once the clicks are turned off
+const SOUND_KEY = "knox_sound";   // what this window was last set to: a sound's id, or "off"
+const CLICKS_KEY = "knox_clicks"; // "0" once the clicks are turned off, on this device
 
-const NOISE_FADE_IN = 1.6;  // seconds
-const NOISE_FADE_OUT = 0.7;
+const FADE_IN = 1.6;  // seconds
+const FADE_OUT = 0.7;
 const CLICK_LEVEL = 0.17;
 // The recorded click is longer and fuller than the made one. At this level
 // the two are equally loud (same K-weighted energy, the measure LUFS uses).
@@ -38,8 +53,8 @@ const RECORDED_CLICK_LEVEL = 0.15;
 const KEYS = 'button, a[href], [role="button"], [role="tab"], [role="switch"], [role="menuitem"], summary, input[type="checkbox"], input[type="radio"]';
 
 // ---- One audio context for the page --------------------------------------------
-// Browsers start it suspended until the person presses something, so it is
-// made, or woken, from inside a press.
+// The desktop app lets it run at once. A browser holds it back until the person
+// presses something, so every press wakes it.
 
 let ctx: AudioContext | null = null;
 function audio(): AudioContext | null {
@@ -126,91 +141,102 @@ export function keyClick() {
   source.start(now);
 }
 
-// ---- The brown noise -----------------------------------------------------------
+// ---- The background sound --------------------------------------------------------
 
-let noiseBuffer: Promise<AudioBuffer | null> | null = null;
-let noiseSource: AudioBufferSourceNode | null = null;
-let noiseLevel: GainNode | null = null;
-// false as soon as the key goes off, so a track still decoding does not start late
-let noiseWanted = false;
+let playing: { id: SoundId; source: AudioBufferSourceNode; gain: AudioParam } | null = null;
+// what was asked for last, so a sound still decoding does not start late
+let wanted: SoundId | null = null;
 
-function trackUrl(): string {
-  if (typeof window === "undefined") return "";
-  return (window as SoundWindow).__dashboardSound?.brownNoise || "";
+const trackOf = (id: SoundId) =>
+  typeof window === "undefined" ? undefined : (window as SoundWindow).__dashboardSound?.tracks?.[id];
+
+function fadeOut() {
+  const was = playing;
+  playing = null;
+  if (!was || !ctx) return;
+  const now = ctx.currentTime;
+  was.gain.cancelScheduledValues(now);
+  was.gain.setValueAtTime(was.gain.value, now);
+  was.gain.linearRampToValueAtTime(0, now + FADE_OUT);
+  was.source.stop(now + FADE_OUT + 0.05);
 }
 
-function loadNoise(c: AudioContext): Promise<AudioBuffer | null> {
-  noiseBuffer ??= fetch(trackUrl())
+function stopSound() {
+  wanted = null;
+  fadeOut();
+}
+
+// Starts a sound. The one before it plays on until the new one is decoded, then
+// the two cross over. False if it could not be played.
+async function playSound({ id, level }: Sound): Promise<boolean> {
+  wanted = id;
+  const c = audio();
+  const track = trackOf(id);
+  if (!c || !track) return false;
+  wake(c);
+  const buffer = await fetch(track.url)
     .then((r) => r.arrayBuffer())
     .then((bytes) => c.decodeAudioData(bytes))
-    .catch(() => { noiseBuffer = null; return null; });
-  return noiseBuffer;
-}
-
-async function startNoise(): Promise<boolean> {
-  noiseWanted = true;
-  const c = audio();
-  if (!c || !trackUrl()) return false;
-  wake(c);
-  const buffer = await loadNoise(c);
-  if (!buffer || !noiseWanted) return false;
-  if (noiseSource) return true;
-  // The file is cut to loop with no seam. The app may mark a part of it to
-  // loop (it pads the ends so the encoder never cuts off the sound there).
-  const info = (window as SoundWindow).__dashboardSound || {};
-  const marked = typeof info.loopStart === "number" && typeof info.loopEnd === "number"
-    && info.loopStart >= 0 && info.loopEnd > info.loopStart && info.loopEnd <= buffer.duration;
-  const from = marked ? info.loopStart! : 0;
-  const to = marked ? info.loopEnd! : buffer.duration;
+    .catch(() => null);
+  if (wanted !== id || playing?.id === id) return true; // a later press has taken over
+  if (!buffer) return false;
+  fadeOut();
+  // The file runs a little past both ends of the loop, so the encoder never
+  // disturbs the part that is heard.
   const source = c.createBufferSource();
   source.buffer = buffer;
   source.loop = true;
-  if (marked) { source.loopStart = from; source.loopEnd = to; }
-  const level = c.createGain();
+  source.loopStart = track.loopStart;
+  source.loopEnd = track.loopEnd;
+  const fader = c.createGain();
+  source.connect(fader);
+  fader.connect(c.destination);
+  const { gain } = fader;
   const now = c.currentTime;
-  level.gain.setValueAtTime(0, now);
-  level.gain.linearRampToValueAtTime(1, now + NOISE_FADE_IN);
-  source.connect(level);
-  level.connect(c.destination);
+  gain.setValueAtTime(0, now);
+  gain.linearRampToValueAtTime(level, now + FADE_IN);
   // start somewhere inside the loop, so it does not open the same way each time
-  source.start(now, from + Math.random() * (to - from));
-  noiseSource = source;
-  noiseLevel = level;
+  source.start(now, track.loopStart + Math.random() * (track.loopEnd - track.loopStart));
+  playing = { id, source, gain };
   return true;
-}
-
-function stopNoise() {
-  noiseWanted = false;
-  const c = ctx;
-  const source = noiseSource;
-  const level = noiseLevel;
-  noiseSource = null;
-  noiseLevel = null;
-  if (!c || !source || !level) return;
-  const now = c.currentTime;
-  level.gain.cancelScheduledValues(now);
-  level.gain.setValueAtTime(level.gain.value, now);
-  level.gain.linearRampToValueAtTime(0, now + NOISE_FADE_OUT);
-  source.stop(now + NOISE_FADE_OUT + 0.05);
 }
 
 // ---- The deck keys ---------------------------------------------------------------
 
 export function SoundKeys() {
-  const [hasTrack, setHasTrack] = useState(false);
-  const [noise, setNoise] = useState(false);
+  const [sounds, setSounds] = useState<Sound[]>([]); // the ones this app came with
+  const [sound, setSound] = useState<SoundId | null>(null);
   const [clicks, setClicks] = useState(true);
-  const noiseRef = useRef(false);
 
-  // read the device's settings once, on the client, and get the app's
-  // recorded click ready
+  const play = useCallback((s: Sound) => {
+    setSound(s.id);
+    playSound(s).then((ok) => { if (!ok) { stopSound(); setSound(null); } });
+  }, []);
+
+  // read the settings once, on the client, get the app's recorded click ready
+  // and start the sound
   useEffect(() => {
     loadRecordedClick();
-    setHasTrack(!!trackUrl());
+    const here = SOUNDS.filter((s) => trackOf(s.id));
+    setSounds(here);
+    let last: string | null = null; // null in a window that has just opened
     try {
       setClicks(localStorage.getItem(CLICKS_KEY) !== "0");
-      setNoise(!!trackUrl() && localStorage.getItem(NOISE_KEY) === "1");
+      last = sessionStorage.getItem(SOUND_KEY);
     } catch {}
+    const first = last === "off" ? undefined : here.find((s) => s.id === last) ?? here[0];
+    if (first) play(first);
+    return stopSound; // nothing keeps playing once the deck is gone
+  }, [play]);
+
+  useEffect(() => {
+    const onPress = () => { if (ctx) wake(ctx); };
+    window.addEventListener("pointerdown", onPress, true);
+    window.addEventListener("keydown", onPress, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPress, true);
+      window.removeEventListener("keydown", onPress, true);
+    };
   }, []);
 
   // the click under every key while clicks are on
@@ -227,40 +253,13 @@ export function SoundKeys() {
     return () => window.removeEventListener("pointerdown", onPress, true);
   }, [clicks]);
 
-  // The noise follows its key. Left on from last time, it waits for the first
-  // press anywhere on the page, since sound cannot start before one.
-  useEffect(() => {
-    noiseRef.current = noise;
-    if (!noise) { stopNoise(); return; }
-    let waiting = false;
-    const onFirstPress = () => {
-      window.removeEventListener("pointerdown", onFirstPress, true);
-      window.removeEventListener("keydown", onFirstPress, true);
-      if (noiseRef.current) startNoise();
-    };
-    if (ctx && ctx.state === "running") startNoise();
-    else {
-      waiting = true;
-      window.addEventListener("pointerdown", onFirstPress, true);
-      window.addEventListener("keydown", onFirstPress, true);
-    }
-    return () => {
-      if (waiting) {
-        window.removeEventListener("pointerdown", onFirstPress, true);
-        window.removeEventListener("keydown", onFirstPress, true);
-      }
-    };
-  }, [noise]);
-
-  // nothing keeps playing once the deck is gone
-  useEffect(() => () => stopNoise(), []);
-
-  const toggleNoise = () => {
-    const next = !noise;
-    try { localStorage.setItem(NOISE_KEY, next ? "1" : "0"); } catch {}
-    // started here too, inside the press, so the browser lets it begin
-    if (next) startNoise();
-    setNoise(next);
+  // the key that is down goes up; any other goes down and lets that one up
+  const pressSound = (s: Sound) => {
+    const off = s.id === sound;
+    try { sessionStorage.setItem(SOUND_KEY, off ? "off" : s.id); } catch {}
+    if (!off) return play(s);
+    stopSound();
+    setSound(null);
   };
 
   const toggleClicks = () => {
@@ -271,10 +270,14 @@ export function SoundKeys() {
 
   return (
     <>
-      {hasTrack && (
-        <button type="button" className="btn" aria-pressed={noise} onClick={toggleNoise} title={noise ? "Turn the brown noise off" : "Turn the brown noise on"}>
-          Noise
-        </button>
+      {sounds.length > 0 && (
+        <div className="bank" role="group" aria-label="Background sound">
+          {sounds.map((s) => (
+            <button key={s.id} type="button" className="btn" aria-pressed={s.id === sound} onClick={() => pressSound(s)} title={s.id === sound ? `Turn ${s.what} off` : `Play ${s.what}`}>
+              {s.name}
+            </button>
+          ))}
+        </div>
       )}
       <button type="button" className="btn" aria-pressed={clicks} onClick={toggleClicks} title={clicks ? "Turn the key clicks off" : "Turn the key clicks on"}>
         Clicks

@@ -1756,8 +1756,8 @@ function Dashboard() {
         <div className="cc-acts">
           <SoundKeys />
           <button type="button" className="btn" onClick={cycleTheme} title="Next colourway" aria-label={`Colourway: ${theme.name}. Click for the next one`}>{theme.name}</button>
-          <button type="button" className="btn" onClick={() => { fetchStatic(); fetchGmail(); fetchSoren(); player.read(); }}>
-            <Icon name="refresh" size={13} />Refresh
+          <button type="button" className="btn" aria-label="Refresh" title="Refresh the board" onClick={() => { fetchStatic(); fetchGmail(); fetchSoren(); player.read(); }}>
+            <Icon name="refresh" size={13} /><span className="word">Refresh</span>
           </button>
         </div>
       </header>

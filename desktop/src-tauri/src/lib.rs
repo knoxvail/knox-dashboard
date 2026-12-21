@@ -7,46 +7,62 @@ use tauri::{Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
 // debug build loads instead.
 const DASHBOARD_HOSTS: [&str; 3] = ["knox-dashboard-pnsj.vercel.app", "localhost", "127.0.0.1"];
 
-// The sounds for the deck. Both stay out of the public repo, so they live only
+// The sounds for the deck. They stay out of the public repo, so they live only
 // in this app: the files are kept out of git, and build.rs turns each one on
 // only when it is there.
 //
-// The brown noise loop for the Noise key, cut from a recording.
-#[cfg(brown_noise)]
-const BROWN_NOISE: &[u8] = include_bytes!("../sounds/brown-noise.opus");
+// The background sounds, by the name the page knows them by, each with the
+// length of its loop in seconds. The page puts the keys in order and sets how
+// loud each one plays (app/_board/sound.tsx).
+const TRACKS: &[(&str, &[u8], f64)] = &[
+  #[cfg(brown_noise)]
+  ("brown", include_bytes!("../sounds/brown-noise.opus"), 120.0),
+  #[cfg(rainforest)]
+  ("rainforest", include_bytes!("../sounds/rainforest.opus"), 11_115_303.0 / 48_000.0),
+  #[cfg(meadow)]
+  ("meadow", include_bytes!("../sounds/meadow.opus"), 9_554_345.0 / 48_000.0),
+];
+// Each of those files carries this much wrap-around at both ends, so the page
+// loops a part where the encoder had sound on both sides and the seam cannot
+// click.
+const PAD: f64 = 0.5;
 // The key click: 98 ms cut from a sound made with OpenArt.
-#[cfg(key_click)]
-const KEY_CLICK: &[u8] = include_bytes!("../sounds/key-click.wav");
+const KEY_CLICK: Option<&[u8]> = {
+  #[cfg(key_click)]
+  {
+    Some(include_bytes!("../sounds/key-click.wav"))
+  }
+  #[cfg(not(key_click))]
+  {
+    None
+  }
+};
 
-#[cfg(any(brown_noise, key_click))]
 fn data_url(mime: &str, bytes: &[u8]) -> String {
   use base64::Engine;
   format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
 // Hands the sounds to the page before any of the page's own scripts run, as
-// data: URLs on window.__dashboardSound. The noise file carries half a second
-// of wrap-around on each side, so the page loops only the 120 seconds between
-// loopStart and loopEnd, where the encoder had sound on both sides and the
-// seam cannot click. Tauri runs this on every page the window opens, sign-in
-// pages included, so it fills in only the dashboard's own addresses.
-#[allow(unused_mut)]
+// data: URLs on window.__dashboardSound. Tauri runs this on every page the
+// window opens, sign-in pages included, so it fills in only the dashboard's
+// own addresses.
 fn sound_script() -> Option<String> {
-  let mut fields: Vec<String> = Vec::new();
-  #[cfg(brown_noise)]
-  fields.push(format!(
-    r#"brownNoise:"{}",loopStart:0.5,loopEnd:120.5"#,
-    data_url("audio/ogg", BROWN_NOISE)
-  ));
-  #[cfg(key_click)]
-  fields.push(format!(r#"click:"{}""#, data_url("audio/wav", KEY_CLICK)));
-  if fields.is_empty() {
+  if TRACKS.is_empty() && KEY_CLICK.is_none() {
     return None;
   }
+  let tracks = TRACKS
+    .iter()
+    .map(|(id, file, length)| {
+      let url = data_url("audio/ogg", file);
+      format!(r#"{id}:{{url:"{url}",loopStart:{PAD},loopEnd:{}}}"#, PAD + length)
+    })
+    .collect::<Vec<_>>()
+    .join(",");
+  let click = KEY_CLICK.map(|file| format!(r#",click:"{}""#, data_url("audio/wav", file))).unwrap_or_default();
   let hosts = serde_json::to_string(&DASHBOARD_HOSTS).ok()?;
-  let fields = fields.join(",");
   Some(format!(
-    r#"(function(){{if({hosts}.indexOf(location.hostname)<0)return;window.__dashboardSound={{{fields}}};}})();"#
+    r#"(function(){{if({hosts}.indexOf(location.hostname)<0)return;window.__dashboardSound={{tracks:{{{tracks}}}{click}}};}})();"#
   ))
 }
 
@@ -92,9 +108,76 @@ fn show<R: Runtime>(window: &WebviewWindow<R>) {
   }
 }
 
+// Windows draws the frosted glass only behind the window in use. When another
+// app comes to the front it swaps the glass for flat grey. It goes by
+// WM_NCACTIVATE, the message that has a window redraw its frame as active or
+// not, so every one of those is passed on as "active" and the glass stays. A
+// window that opens behind another one is never sent it, so that is done here,
+// once the window is up. Which window has the keyboard is settled by other
+// messages, left alone here.
+#[cfg(windows)]
+fn stay_see_through<R: Runtime>(window: &WebviewWindow<R>) {
+  use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+  use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+  use windows::Win32::UI::WindowsAndMessaging::{SWP_SHOWWINDOW, WINDOWPOS, WM_NCACTIVATE, WM_WINDOWPOSCHANGED};
+
+  unsafe extern "system" fn always_active(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    unsafe {
+      match msg {
+        WM_NCACTIVATE => {
+          DefSubclassProc(hwnd, msg, WPARAM(1), lparam);
+          LRESULT(1) // the switch to the other window may go ahead
+        }
+        WM_WINDOWPOSCHANGED => {
+          let done = DefSubclassProc(hwnd, msg, wparam, lparam);
+          let change = lparam.0 as *const WINDOWPOS;
+          if !change.is_null() && (*change).flags.contains(SWP_SHOWWINDOW) {
+            DefSubclassProc(hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(0));
+          }
+          done
+        }
+        _ => DefSubclassProc(hwnd, msg, wparam, lparam),
+      }
+    }
+  }
+
+  if let Ok(hwnd) = window.hwnd() {
+    let _ = unsafe { SetWindowSubclass(hwnd, Some(always_active), 1, 0) };
+  }
+}
+
+// Where a shortcut asks for the window, by the names Chrome gives these flags:
+//   --window-position=X,Y   on the screen that has this point, in pixels
+//   --start-maximized       filling that screen
+fn asked_for() -> (Option<(f64, f64)>, bool) {
+  let mut point = None;
+  let mut maximized = false;
+  for arg in std::env::args().skip(1) {
+    if arg == "--start-maximized" {
+      maximized = true;
+    } else if let Some((x, y)) = arg.strip_prefix("--window-position=").and_then(|at| at.split_once(',')) {
+      point = x.parse().ok().zip(y.parse().ok());
+    }
+  }
+  (point, maximized)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  tauri::Builder::default()
+  let mut builder = tauri::Builder::default();
+  // One copy at a time. The app opens with the computer, so its icon brings up
+  // the window that is already there; a second copy would play a second sound
+  // over the first. A debug build is let through, so the site can be worked on
+  // with the app open.
+  if !tauri::is_dev() {
+    builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _folder| {
+      if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+      }
+    }));
+  }
+  builder
     .setup(|app| {
       let handle = app.handle().clone();
       // The window is described in tauri.conf.json with "create": false, so
@@ -134,13 +217,26 @@ pub fn run() {
             show(&window);
           }
         });
+      let (point, maximized) = asked_for();
+      // A screen that is not plugged in is passed over, so the window never
+      // opens out of sight. The window centers itself on the screen it is given.
+      if let Some((x, y)) = point
+        && let Some(screen) = app.monitor_from_point(x, y)?
+      {
+        window = window.position(x / screen.scale_factor(), y / screen.scale_factor());
+      }
+      if maximized {
+        window = window.maximized(true);
+      }
       if let Some(script) = sound_script() {
         window = window.initialization_script(script.as_str());
       }
       if let Some(script) = board_url(app.handle()).and_then(|board| back_script(&board)) {
         window = window.initialization_script(script.as_str());
       }
-      window.build()?;
+      let window = window.build()?;
+      #[cfg(windows)]
+      stay_see_through(&window);
 
       // The last resort, for a page that hangs while loading.
       let handle = app.handle().clone();
