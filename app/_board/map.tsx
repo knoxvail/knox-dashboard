@@ -225,7 +225,7 @@ export function MapStage({
     let hoverId: string | null = null;
     let drag: { node?: MapNode; panning?: boolean; sx: number; sy: number; ox: number; oy: number } | null = null;
 
-    // frame the whole graph in the box, clear of the title and the labels
+    // frame the whole graph in the box, with room under it for the labels
     const frameAll = () => {
       const { nodes } = graphRef.current;
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -235,11 +235,11 @@ export function MapStage({
       }
       if (!nodes.length) { minX = maxX = minY = maxY = 0; }
       const bw = Math.max(maxX - minX, 60), bh = Math.max(maxY - minY, 60);
-      const scale = Math.max(0.2, Math.min((w - 170) / bw, (h - 130) / bh, 1.25));
+      const scale = Math.max(0.2, Math.min((w - 170) / bw, (h - 86) / bh, 1.25));
       view.scale = view.targetScale = scale;
       view.anchor = null;
       view.x = -((minX + maxX) / 2) * scale;
-      view.y = -((minY + maxY) / 2) * scale + 12;
+      view.y = -((minY + maxY) / 2) * scale - 10;
     };
     // a wheel sets the target; the view eases to it, holding the point under the cursor
     const easeView = () => {
@@ -640,32 +640,38 @@ export function MapStage({
 
       {open && (
         <aside className="stage-index" aria-label="Goals and their projects">
-          {goals.map(g => (
-            <section key={g.id} className="index-goal">
-              <button type="button" className="index-head" aria-pressed={selectedId === g.id} onClick={() => setSelectedId(cur => (cur === g.id ? null : g.id))}>
-                <span className="t">{g.title}</span><span className="fig">{g.percent}%</span>
-              </button>
-              <Meter goal={g} onSet={onSetPercent} />
-              {under(g.id).map(p => (
-                <button type="button" key={p.id} className="index-row" onClick={() => onOpenProject(p.id)} title="Open this project">
-                  <span className="t">{p.title}</span>
-                  {p.items.length > 0 && <span className="fig">{p.items.filter(it => it.checked).length}/{p.items.length}</span>}
+          <header className="pane-head">
+            <h3>Goals</h3>
+            <div className="side"><span className="fig">{goals.length}</span></div>
+          </header>
+          <div className="pane-body">
+            {goals.map(g => (
+              <section key={g.id} className="index-goal">
+                <button type="button" className="index-head" aria-pressed={selectedId === g.id} onClick={() => setSelectedId(cur => (cur === g.id ? null : g.id))}>
+                  <span className="t">{g.title}</span><span className="fig">{g.percent}%</span>
                 </button>
-              ))}
-            </section>
-          ))}
-          {under(null).length > 0 && (
-            <section className="index-goal">
-              <div className="index-head"><span className="t">Under no goal</span><span className="fig">{under(null).length}</span></div>
-              {under(null).map(p => (
-                <button type="button" key={p.id} className="index-row" onClick={() => onOpenProject(p.id)} title="Open this project">
-                  <span className="t">{p.title}</span>
-                  {p.items.length > 0 && <span className="fig">{p.items.filter(it => it.checked).length}/{p.items.length}</span>}
-                </button>
-              ))}
-            </section>
-          )}
-          {goals.length === 0 && projects.length === 0 && <p className="pane-empty">No goals or projects yet.</p>}
+                <Meter goal={g} onSet={onSetPercent} />
+                {under(g.id).map(p => (
+                  <button type="button" key={p.id} className="index-row" onClick={() => onOpenProject(p.id)} title="Open this project">
+                    <span className="t">{p.title}</span>
+                    {p.items.length > 0 && <span className="fig">{p.items.filter(it => it.checked).length}/{p.items.length}</span>}
+                  </button>
+                ))}
+              </section>
+            ))}
+            {under(null).length > 0 && (
+              <section className="index-goal">
+                <div className="index-head"><span className="t">Under no goal</span><span className="fig">{under(null).length}</span></div>
+                {under(null).map(p => (
+                  <button type="button" key={p.id} className="index-row" onClick={() => onOpenProject(p.id)} title="Open this project">
+                    <span className="t">{p.title}</span>
+                    {p.items.length > 0 && <span className="fig">{p.items.filter(it => it.checked).length}/{p.items.length}</span>}
+                  </button>
+                ))}
+              </section>
+            )}
+            {goals.length === 0 && projects.length === 0 && <p className="pane-empty">No goals or projects yet.</p>}
+          </div>
         </aside>
       )}
     </section>

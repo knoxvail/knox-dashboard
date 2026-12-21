@@ -430,7 +430,7 @@ export function LinksCard({ links, onChange }: { links: SavedLink[]; onChange: (
         <h3>Links</h3>
         {links.length > 0 && <span className="links-count">{links.length}</span>}
       </div>
-      <div className="links-rows">
+      <div className="win-list links-rows">
         {links.length === 0 ? (
           <p className="win-note links-empty">Paste a link below to keep it here.</p>
         ) : links.map((l, i) => (
@@ -619,7 +619,7 @@ export function ProjectModal({ project, list, onClose, onAddItem, onDeleteItem, 
                   </div>
                 )}
 
-                <div className="proj-rows">
+                <div className="win-list proj-rows">
                   {total === 0 ? (
                     <p className="win-note proj-empty">No steps yet. Add the first one below.</p>
                   ) : project.items.map((it) => {
