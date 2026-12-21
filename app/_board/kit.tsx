@@ -48,7 +48,7 @@ export const PANES: { key: PaneKey; name: string }[] = [
 // The board's one icon set, drawn here: a 24 box, a 2px stroke, square ends
 // to sit with the hairlines. Typed glyphs fall back to an emoji font on
 // Windows and render fat and coloured, so nothing on the board types one.
-export type IconName = "plus" | "close" | "prev" | "next" | "play" | "pause" | "refresh" | "left" | "right" | "reply" | "out" | "spark" | "send" | "star" | "square" | "squareOn" | "expand" | "collapse" | "top";
+export type IconName = "plus" | "close" | "prev" | "next" | "play" | "pause" | "refresh" | "left" | "right" | "reply" | "out" | "spark" | "send" | "star" | "square" | "squareOn" | "expand" | "collapse" | "top" | "volume";
 const ICONS: Record<IconName, React.ReactNode> = {
   plus: <path d="M12 5v14M5 12h14" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
@@ -69,6 +69,7 @@ const ICONS: Record<IconName, React.ReactNode> = {
   expand: <path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" />,
   collapse: <path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5" />,
   top: <path d="M5 4h14M12 20V9M6 14l6-6 6 6" />,
+  volume: <><path d="M3 9v6h4l6 5V4L7 9z" fill="currentColor" stroke="none" /><path d="M17 8.5a5 5 0 0 1 0 7" /></>,
 };
 export function Icon({ name, size = 14 }: { name: IconName; size?: number }) {
   return (

@@ -103,9 +103,12 @@ Both follow the Windows light or dark setting, and the board's default colors
 need the dark one. If Windows is ever set to light, `"theme": "Dark"` on the
 window entry is the setting to try. That has not been tested.
 
-Windows shows a flat color instead of the material when the window is not the
-active one, when Transparency effects is off (Settings > Personalization >
-Colors), and in battery saver.
+Windows shows a flat color instead of the material when Transparency effects is
+off (Settings > Personalization > Colors) and in battery saver. Left to itself
+it would do the same whenever another window is in use. `stay_see_through` in
+`src-tauri/src/lib.rs` prevents that: Windows goes by the message that has a
+window redraw its frame as active or not, and the app always answers it as
+active.
 
 ## How see-through
 
@@ -164,29 +167,65 @@ what lets it through on sign-in pages: they set strict Content Security
 Policies and require Trusted Types. Alt+Left still works as the browser's own
 back.
 
+## Opening with the computer
+
+A shortcut in the Startup folder (Win+R, `shell:startup`) opens the app at
+sign-in. It carries two flags, which go by the names Chrome gives them and are
+read by `asked_for` in `src-tauri/src/lib.rs`:
+
+- `--window-position=X,Y`: open on the screen that has this point, in pixels.
+  If that screen is not plugged in, the app opens on the main one.
+- `--start-maximized`: fill that screen.
+
+To make the shortcut, or to change where the app opens:
+
+```powershell
+$app = "$env:LOCALAPPDATA\Dashboard"; $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Startup'))\dashboard.lnk"); $link.TargetPath = "$app\dashboard.exe"; $link.Arguments = '--window-position=2840,0 --start-maximized'; $link.WorkingDirectory = $app; $link.IconLocation = "$app\dashboard.exe,0"; $link.Save()
+```
+
+Opened before the network is up, the window shows the browser's error page, and
+the board loads by itself a few seconds after the connection comes back.
+
+Only one copy runs at a time (`tauri-plugin-single-instance`). Opening the app
+again brings up the window that is already there. It goes by the `identifier` in
+`tauri.conf.json`, so to try a release build next to the installed app, build it
+with an identifier of its own (`--config` takes a JSON file with the change).
+`npm run dev` is not held to this.
+
 ## Sound
 
-The deck has two keys that latch, Noise and Clicks. Each device keeps them as
-they were left. The code is `app/_board/sound.tsx`.
+The deck has keys for a background sound, Noise, Rainforest and Meadow, and one
+for the key clicks, Clicks. The code is `app/_board/sound.tsx`.
 
-- **Noise** plays brown noise: a two-minute loop cut from a recording Knox
-  supplied. It is not ours to publish, so it lives only in this app.
-  `src-tauri/sounds/brown-noise.opus` is git-ignored, the build packs it into
-  the program, and `src-tauri/src/lib.rs` hands it to the page before the
-  page's own scripts run, as `window.__dashboardSound` (on the dashboard's own
-  addresses only). A browser has no loop, so the Noise key shows only in the
-  app. Without the file the app still builds; the key just does not appear.
+- **Noise, Rainforest, Meadow.** One plays at a time. Pressing another crosses
+  over to it, and pressing the one that is down turns the sound off. The brown
+  noise starts by itself each time the app opens, whatever was on or off when it
+  closed. Another choice holds for as long as the window is open, through a
+  reload or a trip to a sign-in page.
 - **Clicks** plays a key click on every press of a button or link, and on the
-  Alt+digit view keys. In the app it is a recorded click: 98 ms cut from a
-  sound made with OpenArt. Like the loop it stays out of the public repo
-  (`src-tauri/sounds/key-click.wav`, git-ignored) and reaches the page as
-  `window.__dashboardSound.click`. The page decodes it as the deck mounts and
-  plays it at 0.15. A browser has no recording, so there the click is made in
-  code from a few milliseconds of shaped noise, as loud as the recorded one.
-  Without the file the app still builds and plays the made click.
+  Alt+digit view keys. Each device keeps it as it was left. In the app it is a
+  recorded click: 98 ms cut from a sound made with OpenArt, played at 0.15. A
+  browser has no recording, so there the click is made in code from a few
+  milliseconds of shaped noise, as loud as the recorded one.
 
-Sound can only start after a press, so noise that was left on starts again at
-the first click or key after the window opens.
+The recordings are Knox's to use and not ours to publish, so they live only in
+this app. The files in `src-tauri/sounds/` are git-ignored, the build packs them
+into the program, and `src-tauri/src/lib.rs` hands them to the page before the
+page's own scripts run, as `window.__dashboardSound` (on the dashboard's own
+addresses only). A browser has none of it, so the three sound keys show only in
+the app. The app builds without the files too: a sound with no file gets no
+key, and without the click file the page makes its own click.
+
+| File | What it is |
+| --- | --- |
+| `brown-noise.opus` | 2:00 of brown noise |
+| `rainforest.opus` | 3:52 of rain and birds |
+| `meadow.opus` | 3:19 of cows and birdsong |
+| `key-click.wav` | the key click |
+
+The app and the site have to agree on the shape of `window.__dashboardSound`
+(`tracks` and `click`). When it changes, deploy the site and reinstall the app
+together, or the sound keys go missing until both are new.
 
 ### Remaking the click
 
@@ -205,9 +244,14 @@ K-weighted energy (the measure LUFS uses) as the made one; with a different
 file, start from there and adjust by ear. To make every click louder or softer,
 change it and `CLICK_LEVEL` by the same ratio.
 
-### Remaking the loop
+### Remaking a loop
 
-From a long, even brown noise MP3, with ffmpeg, in this folder:
+Every file carries half a second of wrap-around at each end, because Opus
+disturbs the first and last few milliseconds. The page loops the part between,
+where the encoder had sound on both sides. If a length changes, change it in
+`TRACKS` in `src-tauri/src/lib.rs`.
+
+**Brown noise**, from a long, even MP3, with ffmpeg, in this folder:
 
 ```powershell
 ffmpeg -ss 1200 -t 124 -i brown.mp3 -filter_complex "[0:a]aresample=48000,asplit=2[a][b];[a]atrim=start=4:end=124,asetpts=PTS-STARTPTS[body];[b]atrim=start=0:end=4,asetpts=PTS-STARTPTS[head];[body][head]acrossfade=d=4:c1=qsin:c2=qsin,volume=-11dB[out]" -map "[out]" -f f32le -acodec pcm_f32le loop.f32
@@ -219,13 +263,40 @@ ffmpeg -f f32le -ar 48000 -ac 2 -i loop.f32 -filter_complex "[0:a]asplit=3[x][y]
 
 The first takes two minutes from 20 minutes in, crossfades its tail into its
 head so it loops with no seam, and brings it down 11 dB to about -24 LUFS (the
-recording is -13). The second adds half a second of wrap-around to each end
-before encoding, because Opus disturbs the first and last few milliseconds of
-a file; the page loops 0.5 s to 120.5 s, where the encoder had sound on both
-sides. Checked on 2026-12-21: Chromium decodes the file to exactly 121 s, and
-the step across the loop point is no bigger than any other step. If the length
-or the padding changes, change `loopStart` and `loopEnd` in
-`src-tauri/src/lib.rs` to match.
+recording is -13).
+
+**Rainforest and meadow.** Both hour-long recordings are one short piece on
+repeat, so each loop is exactly one pass of it and nothing is left out. The
+numbers, in samples at 48 kHz after the seek:
+
+| | Seek | Pass starts | Pass length | Threshold | Ratio | Gain |
+| --- | --- | --- | --- | --- | --- | --- |
+| Rainforest | 310 s | 267303 | 11115303 | -36 dB | 4 | 12 dB |
+| Meadow | 302 s | 254345 | 9554345 | -42 dB | 3 | 18 dB |
+
+```powershell
+$mp3 = 'rainforest.mp3'; $name = 'rainforest'; $seek = 310; $a = 267303; $p = 11115303; $th = -36; $ra = 4; $g = 12
+```
+
+```powershell
+ffmpeg -ss $seek -t ([int](($a + $p) / 48000) + 3) -i $mp3 -filter_complex "[0:a]aresample=48000,acrossover=split=2500:order=4th[lo][hi];[hi]acompressor=threshold=${th}dB:ratio=${ra}:attack=5:release=200:knee=4:detection=rms:link=maximum[soft];[lo][soft]amix=inputs=2:normalize=0,asplit=2[x][y];[x]atrim=start_sample=${a}:end_sample=$($a + $p),asetpts=PTS-STARTPTS[body];[y]atrim=start_sample=$($a - 2400):end_sample=${a},asetpts=PTS-STARTPTS[head];[body][head]acrossfade=ns=2400:c1=tri:c2=tri,volume=${g}dB[out]" -map "[out]" -f f32le -acodec pcm_f32le loop.f32
+```
+
+```powershell
+ffmpeg -f f32le -ar 48000 -ac 2 -i loop.f32 -filter_complex "[0:a]asplit=3[x][y][z];[x]atrim=start_sample=$($p - 24000),asetpts=PTS-STARTPTS[t];[z]atrim=end_sample=24000,asetpts=PTS-STARTPTS[h];[t][y][h]concat=n=3:v=0:a=1[out]" -map "[out]" -c:a libopus -b:a 96k -vbr constrained -map_metadata -1 "src-tauri\sounds\$name.opus"
+```
+
+The first softens only what is above 2.5 kHz, where the loudest bird calls are,
+cuts the pass out, and blends 50 ms across the join. The second adds the
+wrap-around and encodes.
+
+**How loud each one plays.** All three files read about -24 LUFS, but that meter
+is made for speech and music. Most of the brown noise sits so low that the ear
+hears it as far softer than rain or birdsong at the same reading. A model of how
+loud a sound seems (Zwicker's) puts the rainforest about 17 dB and the meadow
+about 16 dB above the noise, so `SOUNDS` in `app/_board/sound.tsx` plays them at
+0.14 and 0.155. That was worked out, not judged by ear. To change one, edit its
+`level` there and deploy the site; the app does not need a rebuild.
 
 ## What is set up
 
@@ -253,11 +324,16 @@ On 2026-12-21, with Rust 1.100.1 and Tauri 2.13.1 on Windows 11, against the
 dev server (a debug build loads `devUrl`):
 
 - Debug and release builds compile, and `npm run build` makes the NSIS
-  installer (about 3 MB).
+  installer (about 8 MB, most of it the sounds).
 - The window opens frosted, without the old bug where a transparent window
   stayed solid until resized.
-- The noise loop reaches the page and decodes in the window's WebView2 to
-  exactly 121 seconds. Noise and Clicks latch, and each device keeps them.
+- The three sounds reach the page and decode in the window's WebView2 to their
+  full length. Brown noise starts with nothing pressed, the keys switch between
+  them, and a reload keeps the choice. The step across each loop's join is no
+  bigger than any other step. Loading the page takes no longer than it did.
+- The window stays see-through: over four colored blocks it shows the same
+  colors in use, with another window in use, and opened behind another window.
+  The version before went flat grey in the last two.
 - The seamless top: the board drops the system title bar before the window
   shows, the keys sit flush in the corner, and the maximize key turns into
   restore while the window fills the screen.

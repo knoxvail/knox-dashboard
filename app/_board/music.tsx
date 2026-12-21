@@ -156,9 +156,9 @@ function Transport({ player, big }: { player: Player; big?: boolean }) {
   );
 }
 
-// How far into the track, as ticks with a needle at now. It keeps its own time
-// between readings, so nothing else redraws each second. Drag the needle, or
-// use the arrow keys, to move around in the track.
+// How far into the track: one plain line that fills. It keeps its own time
+// between readings, so nothing else redraws each second. Click it, drag along
+// it or use the arrow keys to move around in the track.
 function TrackBar({ player }: { player: Player }) {
   const { now, seek, readSoon } = player;
   const [, tick] = useState(0);
@@ -188,33 +188,28 @@ function TrackBar({ player }: { player: Player }) {
   };
 
   return (
-    <div className="trackbar">
-      <span className="fig">{clock(at)}</span>
-      <span className="run">
-        <span className="meter meter--ticks" aria-hidden><i style={{ transform: `scaleX(${duration ? at / duration : 0})` }} /></span>
-        <input
-          type="range" min={0} max={duration || 1000} step={1000} value={at} disabled={!duration}
-          aria-label="Place in the track" aria-valuetext={`${clock(at)} of ${clock(duration)}`}
-          onChange={e => move(Number(e.target.value))}
-        />
-      </span>
-      <span className="fig">{clock(duration)}</span>
-    </div>
+    <input
+      type="range" className="fader fader--line" min={0} max={duration || 1000} step={1000} value={at} disabled={!duration}
+      style={{ "--at": duration ? at / duration : 0 } as CSSProperties}
+      aria-label="Place in the track" aria-valuetext={`${clock(at)} of ${clock(duration)}`}
+      onChange={e => move(Number(e.target.value))}
+    />
   );
 }
 
-function Volume({ player, id }: { player: Player; id: string }) {
+// `bare` is the strip's: a small speaker for the word, and no figure.
+function Volume({ player, id, bare }: { player: Player; id: string; bare?: boolean }) {
   const { volume, now } = player;
   const off = volume === null;
   return (
     <div className="level" title={off && now?.deviceName ? `${now.deviceName} keeps its own volume` : undefined}>
-      <label htmlFor={id}>Volume</label>
+      <label htmlFor={id}>{bare ? <><Icon name="volume" /><span className="vh">Volume</span></> : "Volume"}</label>
       <input
         id={id} type="range" className="fader" min={0} max={100} value={volume ?? 0} disabled={off}
         style={{ "--at": (volume ?? 0) / 100 } as CSSProperties}
         onChange={e => player.setVolume(Number(e.target.value))}
       />
-      <span className="fig">{volume}</span>
+      {bare ? null : <span className="fig">{volume}</span>}
     </div>
   );
 }
@@ -242,7 +237,7 @@ export function StripPlayer({ player, onOpen }: { player: Player; onOpen: () => 
       </button>
       <Transport player={player} />
       <TrackBar player={player} />
-      <Volume player={player} id="strip-volume" />
+      <Volume player={player} id="strip-volume" bare />
     </section>
   );
 }
