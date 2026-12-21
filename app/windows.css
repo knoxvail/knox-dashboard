@@ -1,0 +1,142 @@
+/* The windows that open over the board: a project, a plan, a client note, an
+   event. Tokens only; every colour and face comes from tokens.css and the
+   roles at the top of globals.css.
+
+   The frame (.scrim, .win with its head, body and foot, .win-row, .tick) and
+   the controls (.btn, .icon-btn, .field, .link, .label, .meter) are written
+   in globals.css. Its own rules follow this file in the cascade, so a rule
+   here that adjusts one of those names two classes to win the tie. */
+
+/* The notes editor. The writing box fills its pane and scrolls inside itself,
+   so the focus ring frames the whole pane. A status line sits under it: the
+   word count, the two marks the editor knows, and a copy button. */
+.notes-edit-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.notes-edit-frame { flex: 1; display: flex; min-height: 0; cursor: text; }
+.notes-edit-frame > .notes-edit { flex: 1; min-width: 0; overflow-y: auto; padding: var(--space-lg) var(--space-md) var(--space-2xl); font-size: var(--text-lg); line-height: 1.8; color: var(--color-ink); }
+.notes-edit-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2xs) var(--space-sm); flex-shrink: 0; padding: var(--space-xs) var(--space-md); border-top: 1px solid var(--glass-rim); }
+.notes-edit-side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2xs) var(--space-sm); min-width: 0; margin-left: auto; }
+.notes-edit-keys { display: inline-flex; gap: var(--space-sm); font-size: var(--text-sm); color: var(--color-muted); white-space: nowrap; }
+/* a state said in a word and a check: the notes just saved, the item is done */
+.notes-edit-saved, .plan-done { display: inline-flex; align-items: center; gap: var(--space-2xs); font-size: var(--text-sm); font-weight: 500; color: var(--color-success); white-space: nowrap; }
+.btn.notes-edit-copy { min-width: 7rem; }
+
+/* A copy button in the moment after it has copied. */
+.btn.notes-edit-copy.is-done, .btn.plan-copy.is-done { color: var(--color-success); border-color: var(--color-success-rule); }
+.btn.proj-copy.is-done { color: var(--color-success); }
+
+/* A name that becomes a field when it is clicked. The button keeps its text on
+   the window's left margin and lets the hover wash run into the gutter. */
+.win-title.proj-name, .win-title.client-name { display: flex; }
+.proj-rename, .client-rename { flex: 0 1 auto; min-width: 0; margin-left: calc(var(--space-xs) * -1); padding: var(--space-2xs) var(--space-xs); border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: text; transition: background-color var(--dur-micro) var(--ease-out); }
+.proj-rename:hover, .client-rename:hover { background: var(--color-wash-2); }
+.proj-rename, .proj-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-name-text { min-width: 0; }
+.client-rename { overflow-wrap: anywhere; }
+.field.proj-name-field, .field.client-name-field { flex: 1; margin-left: calc(var(--space-xs) * -1 - 1px); font-size: var(--text-lg); font-weight: 500; }
+
+/* A project. The notes are the page; the checklist and the links keep a column
+   at the right, and Focus takes that column away. */
+.btn.proj-focus[aria-pressed="true"] { background: var(--color-wash-3); border-color: var(--glass-hi); color: var(--color-ink); }
+.proj-body { flex: 1; display: flex; min-height: 0; }
+.proj-page { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.proj-side { display: flex; flex-direction: column; flex-shrink: 0; width: clamp(20rem, 24vw, 25rem); min-height: 0; border-left: 1px solid var(--glass-rim); }
+.proj-list { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+
+/* The head of a section in the side column: its name, then its count set as a
+   figure. One line, centred in the head, with everything on one baseline. */
+.proj-list-head, .links-head { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: space-between; gap: 0 var(--space-sm); flex-shrink: 0; min-height: var(--pane-head-h); padding: var(--space-2xs) var(--space-md) 0; }
+.proj-list-head h3, .links-head h3, .plan-side-head { margin: 0; max-width: none; font-size: var(--text-sm); font-weight: 500; line-height: 1.2; color: var(--color-muted); }
+.proj-list-side { display: flex; align-items: baseline; gap: var(--space-xs); }
+.proj-count, .links-count { font-family: var(--font-display); font-size: var(--text-lg); line-height: 1; font-variant-numeric: lining-nums; color: var(--color-muted); }
+
+/* The checklist: a gauge of what is done, the steps, and a box to add one. */
+.proj-meter { margin: var(--space-2xs) var(--space-md) var(--space-xs); }
+.proj-rows { flex: 1; min-height: 2.5rem; overflow-y: auto; padding: 0 var(--space-md) var(--space-2xs); }
+.win-note.proj-empty, .win-note.links-empty { padding: var(--space-xs) 0; }
+/* One step: the tick, the text (click it to edit) and a remove button that
+   shows on hover. Steps drag to reorder; the accent line shows where one lands. */
+.win-row.proj-item[draggable="true"] { cursor: grab; }
+.win-row.proj-item.is-dragging { opacity: 0.4; }
+.win-row.proj-item[data-over="top"] { box-shadow: inset 0 2px 0 var(--color-accent); }
+.win-row.proj-item[data-over="bottom"] { box-shadow: inset 0 -2px 0 var(--color-accent); }
+.proj-item > .tick { margin-top: calc(var(--space-2xs) + 2px); }
+.proj-item > .tick:disabled { opacity: 0.55; }
+.proj-item-text { flex: 1; min-width: 0; padding: var(--space-2xs); font-size: var(--text-md); line-height: 1.35; color: var(--color-ink); overflow-wrap: anywhere; cursor: default; transition: background-color var(--dur-micro) var(--ease-out); }
+.proj-item .proj-item-text[role="button"] { cursor: text; }
+.proj-item .proj-item-text[role="button"]:hover { background: var(--color-wash-2); }
+.proj-item-text.is-done { color: var(--color-muted); text-decoration: line-through; text-decoration-color: var(--color-muted-2); }
+/* the field a step is edited in takes the text's own box, so nothing moves when it opens */
+.proj-item > .field { flex: 1; min-height: calc(1.35 * var(--text-md) + 2 * var(--space-2xs)); padding: 0 calc(var(--space-2xs) - 1px); }
+.proj-add, .links-add { display: flex; gap: var(--space-2xs); flex-shrink: 0; padding: var(--space-xs) var(--space-md) var(--space-sm); }
+.proj-add > .field, .links-add > .field { flex: 1; }
+/* What is done to the project itself, on a line with the notes' status line. */
+.proj-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); flex-shrink: 0; padding: var(--space-xs) var(--space-md); border-top: 1px solid var(--glass-rim); }
+.proj-acts > .proj-finish { margin-left: auto; }
+
+/* Saved links: kept under the checklist, added by pasting an address. */
+.links { flex: 0 0 auto; display: flex; flex-direction: column; min-height: 0; max-height: 42%; border-top: 1px solid var(--glass-rim); }
+.links-rows { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--space-md) var(--space-2xs); }
+.link.links-open { flex: 1; min-width: 0; padding: var(--space-2xs) 0; font-size: var(--text-md); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.links-add > .field[aria-invalid="true"] { border-color: var(--color-error); }
+.win-err.links-err { padding: 0 var(--space-md) var(--space-sm); }
+
+/* A plan. The day's item heads the window; its plan reads as a page with the
+   steps numbered in figures, and a column at the right takes your own notes. */
+/* The head runs to several lines here, so it hangs from the top. The paddings
+   keep the title's first line, the state and the close button level, and at
+   the height they have in every other window. */
+.win-head.plan-head { align-items: flex-start; padding-top: calc(var(--space-xs) + var(--space-3xs)); padding-bottom: var(--space-sm); }
+.plan-id { flex: 1; display: flex; flex-direction: column; gap: var(--space-2xs); min-width: 0; padding-top: var(--space-3xs); }
+.plan-id > .win-title { flex: none; }
+.plan-done { flex-shrink: 0; min-height: 30px; }
+.plan-links { display: flex; flex-wrap: wrap; gap: var(--space-xs); max-width: 100%; padding-top: var(--space-2xs); }
+.btn.plan-link { min-width: 0; max-width: 100%; }
+/* a long label is cut with an ellipsis; the taller line keeps its descenders whole */
+.plan-link > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.plan-body { flex: 1; display: flex; min-height: 0; }
+.plan-page { flex: 1; min-width: 0; overflow-y: auto; }
+.plan-sheet { max-width: 42rem; margin: 0 auto; padding: var(--space-lg) var(--space-md) var(--space-2xl); }
+/* why the item is on the day's list: it opens the page, ruled off from the plan */
+.plan-why { margin: 0 0 var(--space-lg); max-width: none; padding-bottom: var(--space-lg); border-bottom: 1px solid var(--glass-rim); font-size: var(--text-md); line-height: 1.6; color: var(--color-ink-2); overflow-wrap: break-word; white-space: pre-line; }
+.plan-empty { margin: 0; max-width: none; font-size: var(--text-md); line-height: 1.6; color: var(--color-muted); }
+/* The plan is read, not written, so its blocks need no height held open. Each
+   run of bullets counts from one; a heading or a paragraph starts the count again. */
+.notes-edit.plan-text { counter-reset: step; font-size: var(--text-md); line-height: 1.65; color: var(--color-ink); }
+.notes-edit.plan-text .nb-p, .notes-edit.plan-text .nb-li { min-height: 0; }
+.notes-edit.plan-text .nb-h, .notes-edit.plan-text .nb-p { counter-reset: step; }
+.notes-edit.plan-text .nb-li { counter-increment: step; padding-left: 2.25em; }
+.notes-edit.plan-text .nb-li::before { content: counter(step, decimal-leading-zero); position: static; display: inline-block; width: 2.25em; height: auto; margin-left: -2.25em; background: none; font-family: var(--font-display); font-variant-numeric: lining-nums; line-height: 1; color: var(--color-muted); }
+.plan-side { display: flex; flex-direction: column; flex-shrink: 0; width: clamp(20rem, 30vw, 28rem); min-height: 0; border-left: 1px solid var(--glass-rim); }
+.plan-side-head { flex-shrink: 0; padding: var(--space-sm) var(--space-md) var(--space-xs); }
+.plan-side .notes-edit-frame > .notes-edit { padding: var(--space-xs) var(--space-md) var(--space-xl); font-size: var(--text-md); }
+.btn.plan-copy { min-width: 6.5rem; }
+
+/* A client note: the name, and one box to write in. */
+.win-body.client-body { display: flex; flex-direction: column; gap: var(--space-xs); }
+.field.client-note { display: block; width: 100%; min-height: 9rem; resize: vertical; }
+
+/* An event: four fields, each under its own label. */
+.win-body.evt-form { display: grid; align-content: start; gap: var(--space-sm); }
+.evt-field { display: grid; gap: var(--space-2xs); min-width: 0; }
+.evt-label { font-size: var(--text-sm); font-weight: 500; color: var(--color-ink-2); }
+.evt-field > .field { width: 100%; }
+.evt-field > select.field { border-radius: 0; cursor: pointer; }
+.evt-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-xs); }
+/* the bare button's text sits on the window's left margin */
+.btn.evt-delete { margin-left: calc(var(--space-xs) * -1 - 1px); }
+
+/* Narrow screens: the side column goes under the page and scrolls as one. */
+@media (max-width: 48rem) {
+  .proj-body, .plan-body { flex-direction: column; }
+  .proj-side, .plan-side { width: auto; border-left: 0; border-top: 1px solid var(--glass-rim); }
+  .proj-side { flex: 0 1 auto; max-height: 50%; overflow-y: auto; }
+  .proj-list { flex: none; }
+  .proj-rows, .links-rows { flex: none; overflow-y: visible; }
+  .links { max-height: none; }
+  .plan-side { flex: 0 0 45%; }
+  .evt-pair { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .proj-rename, .client-rename, .proj-item-text { transition: none; }
+}

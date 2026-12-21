@@ -107,7 +107,9 @@ export async function GET() {
         cache: "no-store",
       });
       const page = await res.json();
-      if (!res.ok) break;
+      // A failed read has to say so. Answering with empty lists wiped the board,
+      // and now the copy the board keeps on the device, until the next read.
+      if (!res.ok) return NextResponse.json({ error: "Notion did not answer", status: res.status }, { status: 502 });
       allResults.push(...(page.results || []));
       startCursor = page.has_more ? page.next_cursor : undefined;
     } while (startCursor);
@@ -209,7 +211,7 @@ export async function GET() {
 
     return NextResponse.json({ shortTerm: shortTermFull, longTerm: longTermFull, clients, actions, goals: goals.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity)), brief, blake, blakeFiles });
   } catch {
-    return NextResponse.json({ shortTerm: [], longTerm: [], clients: [] });
+    return NextResponse.json({ error: "Could not read the board" }, { status: 500 });
   }
 }
 
