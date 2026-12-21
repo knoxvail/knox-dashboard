@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef, forwardRef, useImperativeHandle } from "react";
-import { CheckIcon, ConnectButton, DoneButton, ExpandButton, Icon, PANES, htmlToText, insertTextAtCursor, isTextField, readBoardCache, readVault, writeBoardCache } from "./_board/kit";
-import type { ActionItem, BlakeItem, ChecklistItem, Email, Goal, IconName, NowPlaying, PaneKey, Playlist, Project, SavedLink, Task, Verse } from "./_board/kit";
-import { DayRule, DeckClock, DeckDate } from "./_board/clock";
+import { CheckIcon, DoneButton, ExpandButton, Icon, PANES, htmlToText, isTextField, readBoardCache, readVault, writeBoardCache } from "./_board/kit";
+import type { ActionItem, BlakeItem, ChecklistItem, Email, Goal, PaneKey, Project, SavedLink, Task, Verse } from "./_board/kit";
+import { DeckClock, DeckDate } from "./_board/clock";
 import { MailPane } from "./_board/mail";
 import { MapStage } from "./_board/map";
 import { ActionPlanModal, ClientNoteModal, ProjectModal, serializeLinks } from "./_board/windows";
 import { BlakeAskModal, BlakePane, BlakeReplyModal, BlakeShelfModal, sendFileForBlake, sendLinkForBlake } from "./_board/blake";
-import { AskClaude, buildBoardDigest } from "./_board/ask";
 import { SoundKeys, keyClick } from "./_board/sound";
+import { MusicPane, StripPlayer, useSpotify } from "./_board/music";
 import { WindowKeys } from "./_board/frame";
 
 // One row of the queue. Click the title to open it; drag it to reorder, onto
@@ -360,8 +360,7 @@ function Dashboard() {
   const [clients, setClients] = useState<Task[]>([]);
   const [actions, setActions] = useState<ActionItem[]>(() => cached?.actions ?? []);
   const [goals, setGoals] = useState<Goal[]>(() => cached?.goals ?? []);
-  const [brief, setBrief] = useState(() => cached?.brief ?? "");
-  const [blakeItems, setBlakeItems] = useState<BlakeItem[]>([]);
+  const [blakeItems, setBlakeItems] = useState<BlakeItem[]>(() => cached?.blake ?? []);
   const [blakeFileCount, setBlakeFileCount] = useState(0);
   const [blakeSending, setBlakeSending] = useState<{ done: number; total: number } | null>(null);
   const [blakeReply, setBlakeReply] = useState<BlakeItem | null>(null);
@@ -441,11 +440,6 @@ function Dashboard() {
   const [gmailConnected, setGmailConnected] = useState(false);
   const [sorenEmails, setSorenEmails] = useState<Email[]>([]);
   const [sorenConnected, setSorenConnected] = useState(false);
-  const [nowPlaying, setNowPlaying] = useState<NowPlaying>({ connected: false });
-  // live board snapshot for the ask box, rebuilt when board data changes
-  const askDigestRef = useRef("");
-  const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [volume, setVolume] = useState(50);
   const [loading, setLoading] = useState(() => !cached);
   const [queueDrag, setQueueDrag] = useState<null | "queue" | "projects">(null); // the list a dragged row is over
   const [todayDrag, setTodayDrag] = useState(false);
@@ -455,21 +449,16 @@ function Dashboard() {
   const [openProjectId, setOpenProjectId] = useState<string | null>(null);
   const [openClientId, setOpenClientId] = useState<string | null>(null);
 
-  useEffect(() => {
-    askDigestRef.current = buildBoardDigest({ actions, shortTerm, longTerm, clients, goals, brief, blake: blakeItems });
-  }, [actions, shortTerm, longTerm, clients, goals, brief, blakeItems]);
-  const [toasts, setToasts] = useState<{ id: number; msg: string; undo?: () => void; actionLabel?: string }[]>([]);
-  const spotifyInterval = useRef<NodeJS.Timeout | null>(null);
+  const [toasts, setToasts] = useState<{ id: number; msg: string; undo?: () => void }[]>([]);
   // let each list open its add-input when its empty space is clicked
   const shortAddRef = useRef<AddHandle>(null);
 
-  // actionLabel renames the toast's button (default "Undo") — voice capture uses
-  // it to offer "Calendar" as the alternate destination.
-  const toast = useCallback((msg: string, undo?: () => void, actionLabel?: string) => {
+  const toast = useCallback((msg: string, undo?: () => void) => {
     const id = (typeof performance !== "undefined" ? performance.now() : 0) + Math.random();
-    setToasts(prev => [...prev, { id, msg, undo, actionLabel }]);
+    setToasts(prev => [...prev, { id, msg, undo }]);
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), undo ? 7000 : 4000);
   }, []);
+  const player = useSpotify(toast);
 
   // Global undo stack. Every mutation pushes an inverse closure; Ctrl/Cmd+Z pops
   // and runs the most recent one. Capped so it can't grow without bound.
@@ -715,8 +704,7 @@ function Dashboard() {
       setClients((data.clients || []).slice().sort(byClient));
       setActions(nextActions);
       setGoals(data.goals || []);
-      setBrief(data.brief || "");
-      writeBoardCache({ shortTerm: nextShort, longTerm: data.longTerm || [], actions: nextActions, goals: data.goals || [], brief: data.brief || "" });
+      writeBoardCache({ shortTerm: nextShort, longTerm: data.longTerm || [], actions: nextActions, goals: data.goals || [], blake: data.blake || [] });
       setBlakeItems(applyBlakePins((data.blake || []) as BlakeItem[]));
       setBlakeFileCount(data.blakeFiles || 0);
     } catch {}
@@ -749,20 +737,6 @@ function Dashboard() {
     fetchAphorismo();
   }, [fetchTasks, fetchVerse, fetchAphorismo]);
 
-  const fetchSpotify = useCallback(async () => {
-    try {
-      const res = await fetch("/api/spotify/now-playing");
-      const data = await res.json();
-      if (data.expired) {
-        await fetch("/api/spotify/refresh", { method: "POST" });
-        const res2 = await fetch("/api/spotify/now-playing");
-        setNowPlaying(await res2.json());
-      } else {
-        setNowPlaying(data);
-      }
-    } catch {}
-  }, []);
-
   const fetchGmail = useCallback(async () => {
     try {
       const res = await fetch("/api/gmail");
@@ -778,14 +752,6 @@ function Dashboard() {
       const data = await res.json();
       setSorenConnected(data.connected);
       setSorenEmails(data.emails || []);
-    } catch {}
-  }, []);
-
-  const fetchPlaylists = useCallback(async () => {
-    try {
-      const res = await fetch("/api/spotify/playlists");
-      const data = await res.json();
-      setPlaylists(data.playlists || []);
     } catch {}
   }, []);
 
@@ -925,10 +891,6 @@ function Dashboard() {
     }).catch(() => {});
   };
 
-  // ---- Hold-` voice ---------------------------------------------------------
-  // Hold the backtick key to dictate. In a text field the words land at the
-  // caret; anywhere else they go to the queue as said, with Undo on the toast
-  // for when it misheard. A quick tap still types a plain backtick.
   // The colourway persists per device, by name. The board only ever mounts in
   // the browser (the lock renders first), so the saved one can be read at once;
   // layout.tsx has already put it on <html> before first paint.
@@ -950,16 +912,6 @@ function Dashboard() {
     toast(`Theme: ${THEMES[next].name}`);
   };
 
-  const [voice, setVoice] = useState<{ mode: "field" | "capture"; text: string } | null>(null);
-  // latest handler closures for the once-registered key listeners. Null at
-  // first paint (addTask is declared further down), assigned every
-  // commit — voice can only fire after mount, so it always sees them populated.
-  const voiceOps = useRef<null | {
-    addTask: (title: string, status: "Short Term" | "Clients", priority?: boolean) => Promise<string | null>;
-    toast: (msg: string, undo?: () => void, actionLabel?: string) => void;
-    fetchTasks: () => Promise<void>;
-  }>(null);
-  useEffect(() => { voiceOps.current = { addTask, toast, fetchTasks }; });
   // modal state mirrored into a ref so the once-registered key listeners see it
   const modalOpenRef = useRef(false);
   modalOpenRef.current = !!(openProjectId || openClientId || openActionId || blakeReply || blakeShelfOpen || blakeAskOpen);
@@ -971,7 +923,7 @@ function Dashboard() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (modalOpenRef.current) return;
-      const digit = e.altKey && !e.ctrlKey && !e.metaKey ? /^Digit([0-6])$/.exec(e.code) : null;
+      const digit = e.altKey && !e.ctrlKey && !e.metaKey ? /^Digit([0-5])$/.exec(e.code) : null;
       if (digit) {
         e.preventDefault();
         if (!e.repeat) keyClick();
@@ -983,123 +935,12 @@ function Dashboard() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  // the playlists are only fetched when the player is opened
-  useEffect(() => { if (openPane === "music") fetchPlaylists(); }, [openPane, fetchPlaylists]);
-
-  useEffect(() => {
-    let rec: any = null;              // active SpeechRecognition instance
-    let listening = false;            // recognition actually started
-    let holdTimer: number | null = null;
-    let held = false;                 // physical key currently down
-    let target: HTMLElement | null = null; // field focused when the hold began
-    let finalText = "";
-    let cancelled = false;            // Esc / click while listening → discard
-
-    const commit = () => {
-      const ops = voiceOps.current;
-      const text = finalText.trim();
-      const discard = cancelled;
-      cancelled = false;
-      listening = false; rec = null; finalText = "";
-      setVoice(null);
-      if (discard || !text || !ops) return;
-      if (target) { insertTextAtCursor(target, text); target = null; return; }
-      // no field held focus: what was said goes to the queue as said, date
-      // words and all, with Undo for when it misheard
-      const title = text.charAt(0).toUpperCase() + text.slice(1);
-      const created = ops.addTask(title, "Short Term");
-      ops.toast(`Added to the queue: “${title.length > 26 ? title.slice(0, 26) + "…" : title}”`, async () => {
-        const id = await created;
-        if (id) await fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action: "complete" }) }).catch(() => {});
-        voiceOps.current?.fetchTasks();
-      });
-    };
-
-    const start = () => {
-      const SR = (window as any).webkitSpeechRecognition || (window as any).SpeechRecognition;
-      if (!SR) { voiceOps.current?.toast("Voice needs Chrome or Edge. This browser has no speech input"); return; }
-      rec = new SR();
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.lang = "en-US";
-      rec.onresult = (ev: any) => {
-        let interim = "";
-        finalText = "";
-        for (let i = 0; i < ev.results.length; i++) {
-          const r = ev.results[i];
-          if (r.isFinal) finalText += r[0].transcript;
-          else interim += r[0].transcript;
-        }
-        setVoice(v => (v ? { ...v, text: (finalText + interim).trim() } : v));
-      };
-      rec.onerror = (ev: any) => {
-        if (ev.error === "not-allowed") voiceOps.current?.toast("The mic is blocked. Allow it for this site in the browser");
-      };
-      rec.onend = commit; // fires after stop() AND after silence timeouts
-      try { rec.start(); } catch { rec = null; return; }
-      listening = true;
-      setVoice({ mode: target ? "field" : "capture", text: "" });
-    };
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== "Backquote" || e.ctrlKey || e.metaKey || e.altKey) return;
-      e.preventDefault(); // never let raw backticks spray into the page while held
-      if (e.repeat || held) return;
-      held = true;
-      const a = document.activeElement;
-      target = isTextField(a) ? (a as HTMLElement) : null;
-      holdTimer = window.setTimeout(() => { holdTimer = null; start(); }, 250);
-    };
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code !== "Backquote") return;
-      held = false;
-      if (holdTimer !== null) {
-        // released before the hold threshold → it was a tap, type the backtick
-        clearTimeout(holdTimer); holdTimer = null;
-        if (target) insertTextAtCursor(target, "`", false);
-        target = null;
-        return;
-      }
-      if (listening && rec) { try { rec.stop(); } catch { commit(); } } // commit runs via onend
-    };
-
-    // Bail out mid-dictation: Escape or clicking anywhere discards the take.
-    // Both run in the capture phase so the same press can't also close a modal,
-    // and the cancelling click is swallowed so it doesn't open what it hit.
-    const cancel = () => {
-      cancelled = true;
-      if (rec) { try { rec.stop(); } catch { commit(); } } else commit();
-    };
-    const onEscape = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || !listening) return;
-      e.preventDefault(); e.stopPropagation();
-      cancel();
-    };
-    const onPointerDown = () => {
-      if (!listening) return;
-      window.addEventListener("click", (ce) => { ce.stopPropagation(); ce.preventDefault(); }, { capture: true, once: true });
-      cancel();
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("keydown", onEscape, true);
-    window.addEventListener("pointerdown", onPointerDown, true);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("keydown", onEscape, true);
-      window.removeEventListener("pointerdown", onPointerDown, true);
-      if (holdTimer !== null) clearTimeout(holdTimer);
-      if (rec) { rec.onend = null; try { rec.stop(); } catch {} }
-    };
-  }, []);
 
   // ---- Type anywhere → Short Term ------------------------------------------
   // With nothing focused, just start typing: the Short Term add box opens with
-  // that first keystroke already in it. "/" keeps jumping to the header capture,
-  // "`" belongs to voice, and modals/inputs/buttons are left alone.
+  // that first keystroke already in it. "/" and "`" are left for other tools
+  // (a dictation app may use the backtick as its talk key), and
+  // modals/inputs/buttons are left alone.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1118,15 +959,9 @@ function Dashboard() {
 
   useEffect(() => {
     fetchStatic();
-    fetchSpotify();
     fetchGmail();
     fetchSoren();
-  }, [fetchStatic, fetchSpotify, fetchGmail, fetchSoren]);
-
-  useEffect(() => {
-    spotifyInterval.current = setInterval(fetchSpotify, 10000);
-    return () => { if (spotifyInterval.current) clearInterval(spotifyInterval.current); };
-  }, [fetchSpotify]);
+  }, [fetchStatic, fetchGmail, fetchSoren]);
 
   // Keep the board live: refetch everything on a slow interval and whenever the
   // tab comes back into focus, so the morning routine's writes (the three, the
@@ -1255,7 +1090,7 @@ function Dashboard() {
 
   // Short Term tasks and Clients differ in shape (Short Term carries a checklist,
   // Clients don't), so add to the right list with the right shape. Returns the
-  // created page id so callers (voice capture's CALENDAR button, email→task) can
+  // created page id so callers (email→task) can
   // follow up on the row they just made.
   const addTask = async (title: string, status: "Short Term" | "Clients", priority = false): Promise<string | null> => {
     const tempId = `temp-${Date.now()}`;
@@ -1860,37 +1695,6 @@ function Dashboard() {
     await fetchSoren();
   };
 
-  const spotifyAction = async (action: string) => {
-    // optimistic: flip play/pause in the UI immediately
-    if (action === "play" || action === "pause") {
-      setNowPlaying(p => ({ ...p, playing: action === "play" }));
-    }
-    await fetch("/api/spotify/now-playing", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
-    });
-    setTimeout(fetchSpotify, 500);
-  };
-
-  const setSpotifyVolume = async (v: number) => {
-    setVolume(v);
-    await fetch(`/api/spotify/volume`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ volume: v }),
-    });
-  };
-
-  const playPlaylist = async (uri: string) => {
-    await fetch("/api/spotify/playlists", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ uri }),
-    });
-    setTimeout(fetchSpotify, 800);
-  };
-
   // Finish / un-finish a Today item. It stays on the board either way: crossed
   // off rather than removed, still clickable to read its plan. Optimistic, with
   // a rollback if Notion rejects it, and Ctrl+Z flips it back.
@@ -1921,8 +1725,6 @@ function Dashboard() {
     }
   }, [actions, pushUndo, toast]);
 
-  const progressPct = nowPlaying.duration ? (nowPlaying.progress || 0) / nowPlaying.duration * 100 : 0;
-
   // modal + hover read live project state so optimistic item edits reflect instantly
   // the windows read live project state, so an optimistic edit shows at once
   const openProject = openProjectId ? findProject(openProjectId) : null;
@@ -1937,22 +1739,6 @@ function Dashboard() {
     mail: gmailConnected ? emails.length : undefined,
     blake: blakeItems.filter(i => !i.done).length,
   };
-  // previous, play or pause, next: used by the deck and by the player
-  const transport = ([
-    { action: "previous", icon: "prev", aria: "Previous track" },
-    { action: nowPlaying.playing ? "pause" : "play", icon: nowPlaying.playing ? "pause" : "play", aria: nowPlaying.playing ? "Pause" : "Play" },
-    { action: "next", icon: "next", aria: "Next track" },
-  ] as { action: string; icon: IconName; aria: string }[]).map(btn => (
-    <button type="button" key={btn.action} className="icon-btn icon-btn--bare" aria-label={btn.aria} onClick={() => spotifyAction(btn.action)}>
-      <Icon name={btn.icon} size={13} />
-    </button>
-  ));
-  // how far into the track, as twenty ticks; there whenever a track is loaded
-  const trackMeter = nowPlaying.duration ? (
-    <div className="meter meter--ticks" role="progressbar" aria-label="Track progress" aria-valuenow={Math.round(progressPct)} aria-valuemin={0} aria-valuemax={100}>
-      <i style={{ transform: `scaleX(${Math.max(0, Math.min(1, progressPct / 100))})` }} />
-    </div>
-  ) : null;
   // Today shows six, full stop. Anything tagged beyond six stays off the board
   // (the header shows the surplus count so over-tagging is visible).
   const todayShown = actions.slice(0, 6);
@@ -1960,51 +1746,25 @@ function Dashboard() {
 
   return (
     <div className="cc" data-open={openPane ?? undefined}>
-      {/* The deck: the date, the clock, the voice slot and the two quiet
-          actions. While a view covers the music box, what is playing sits
-          beside the date, so the music can be stopped from anywhere. In the
-          desktop app the deck is also the title bar: drag it to move the
-          window, double click it to maximize. Its keys still click. */}
+      {/* The deck: the date, the clock and the quiet keys. In the desktop app
+          it is also the title bar: drag it to move the window, double click
+          it to maximize. Its keys still click. */}
       <header className="cc-deck" data-tauri-drag-region="deep">
         <h1 className="vh">Dashboard</h1>
-        <div className="cc-id">
-          <DeckDate />
-          {nowPlaying.connected && openPane !== null && openPane !== "music" && (
-            <div className="cc-now">
-              <span className="ctl">{transport}</span>
-              <button type="button" className="what" onClick={() => togglePane("music")} title="Open music">
-                <span className="t">{nowPlaying.track || "Nothing playing"}</span>
-                {nowPlaying.artist ? <span className="a">{nowPlaying.artist}</span> : null}
-              </button>
-            </div>
-          )}
-        </div>
+        <DeckDate />
         <DeckClock />
-        <div className="cc-side">
-          {/* the voice slot: what is heard shows here while the key is held */}
-          <div className="cc-voice" aria-live="polite">
-            {voice ? (
-              <>
-                <span aria-hidden className="mark" />
-                <span>{voice.mode === "field" ? "Dictating" : "Listening"}</span>
-                <span className="heard">{voice.text || "…"}</span>
-              </>
-            ) : (
-              <span aria-hidden>Hold <kbd>`</kbd> to talk</span>
-            )}
-          </div>
-          <div className="cc-acts">
-            <SoundKeys />
-            <button type="button" className="btn" onClick={cycleTheme} title="Next colourway" aria-label={`Colourway: ${theme.name}. Click for the next one`}>{theme.name}</button>
-            <button type="button" className="btn" onClick={() => { fetchStatic(); fetchGmail(); fetchSoren(); fetchSpotify(); }}>
-              <Icon name="refresh" size={13} />Refresh
-            </button>
-          </div>
+        <div className="cc-acts">
+          <SoundKeys />
+          <button type="button" className="btn" onClick={cycleTheme} title="Next colourway" aria-label={`Colourway: ${theme.name}. Click for the next one`}>{theme.name}</button>
+          <button type="button" className="btn" onClick={() => { fetchStatic(); fetchGmail(); fetchSoren(); player.read(); }}>
+            <Icon name="refresh" size={13} />Refresh
+          </button>
         </div>
       </header>
 
       {/* The strip: the whole board or one box opened to fill it, as numbered
-          keys (Alt and the digit), then the day as a dial with a needle at now. */}
+          keys (Alt and the digit), then the player. Opened, the player leaves
+          the strip and fills the board. */}
       <div className="cc-bar">
         <nav className="cc-nav" aria-label="Views">
           <button type="button" aria-current={openPane === null ? "page" : undefined} aria-keyshortcuts="Alt+0 Escape" onClick={() => setOpenPane(null)} title="The whole board (Alt 0, or Esc)">Board</button>
@@ -2022,7 +1782,7 @@ function Dashboard() {
             </button>
           ))}
         </nav>
-        <DayRule />
+        {openPane !== "music" && <StripPlayer player={player} onOpen={() => togglePane("music")} />}
       </div>
 
       {/* Today: the day's six, numbered, in one strip. Queue rows dragged
@@ -2080,6 +1840,14 @@ function Dashboard() {
       </section>
 
       <main className="cc-main" id="board">
+        {/* Blake's list: a little box above the queue */}
+        <BlakePane
+          open={openPane === "blake"} onToggle={() => togglePane("blake")}
+          items={blakeItems} loading={loading} fileCount={blakeFileCount} sending={blakeSending}
+          onCheck={toggleBlake} onOpenItem={openBlakeReply} onOpenAsk={() => setBlakeAskOpen(true)}
+          onClearDone={clearBlakeDone} onDropFiles={sendFilesToBlake} onOpenShelf={() => setBlakeShelfOpen(true)}
+        />
+
         {/* The queue: one list, numbered from the top. Opened, it sits beside
             the projects, and rows are filed either way by dragging. */}
         <section className={openPane === "queue" ? "pane is-open" : "pane"} data-pane="queue" aria-label="Queue">
@@ -2180,69 +1948,11 @@ function Dashboard() {
           onArchive={archiveEmail} onMakeTask={(e) => makeTaskFromEmail(e, "gmail")}
         />
 
-        {/* Blake's list */}
-        <BlakePane
-          open={openPane === "blake"} onToggle={() => togglePane("blake")}
-          items={blakeItems} loading={loading} fileCount={blakeFileCount} sending={blakeSending}
-          onCheck={toggleBlake} onOpenItem={openBlakeReply} onOpenAsk={() => setBlakeAskOpen(true)}
-          onClearDone={clearBlakeDone} onDropFiles={sendFilesToBlake} onOpenShelf={() => setBlakeShelfOpen(true)}
-        />
-
-        {/* Music: what is playing, the transport and how far into the track.
-            Open, it is the whole player, with the volume and the playlists. */}
-        <section className={openPane === "music" ? "pane is-open" : "pane"} data-pane="music" aria-label="Music">
-          <header className="pane-head">
-            <h2>Music</h2>
-            <div className="side"><ExpandButton name="music" open={openPane === "music"} onToggle={() => togglePane("music")} /></div>
-          </header>
-          {!nowPlaying.connected ? (
-            <ConnectButton href="/api/spotify/login" label="Connect Spotify" what="Not connected. What is playing shows here." />
-          ) : openPane !== "music" ? (
-            <div className="pane-body music">
-              <div className="now">
-                {nowPlaying.albumArt && <img className="art" src={nowPlaying.albumArt} width={44} height={44} alt="" />}
-                <div className="who">
-                  <p className="track">{nowPlaying.track || "Nothing playing"}</p>
-                  {nowPlaying.artist && <p className="artist">{nowPlaying.artist}</p>}
-                </div>
-                <div className="ctl">{transport}</div>
-              </div>
-              {trackMeter}
-            </div>
-          ) : (
-            <div className="music-cols">
-              <div className="pane-body music">
-                <div className="now">
-                  {nowPlaying.albumArt && (
-                    <img className="art" src={nowPlaying.albumArt} width={160} height={160} alt={nowPlaying.track ? `Album art for ${nowPlaying.track}` : ""} />
-                  )}
-                  <div className="who">
-                    <p className="track">{nowPlaying.track || "Nothing playing"}</p>
-                    {nowPlaying.artist && <p className="artist">{nowPlaying.artist}</p>}
-                  </div>
-                </div>
-                {trackMeter}
-                <div className="ctl">
-                  {transport}
-                  <label className="label" htmlFor="volume">Volume</label>
-                  <input id="volume" type="range" min={0} max={100} value={volume} onChange={e => setSpotifyVolume(Number(e.target.value))} />
-                  <span className="fig">{volume}</span>
-                </div>
-                <p className="win-note">Playing from the wrong account? <a className="link" href="/api/spotify/login">Sign in to Spotify again</a> and pick the right one.</p>
-              </div>
-              <div className="pane-body">
-                {playlists.length === 0 ? (
-                  <p className="pane-empty">No playlists to show.</p>
-                ) : playlists.map(p => (
-                  <button type="button" key={p.id} className="list-btn" onClick={() => playPlaylist(p.uri)}>{p.name}</button>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
+        {/* The player, opened out of the strip */}
+        {openPane === "music" && <MusicPane player={player} onToggle={() => togglePane("music")} />}
       </main>
 
-      {/* The foot: a saying, the day's verse, and the ask box */}
+      {/* The foot: a saying and the day's verse */}
       <footer className="cc-foot">
         <div>
           {aphorismo ? (
@@ -2301,10 +2011,6 @@ function Dashboard() {
           ) : (
             <div className="skeleton" style={{ height: 8, width: 200 }} />
           )}
-        </div>
-
-        <div>
-          <AskClaude digestRef={askDigestRef} />
         </div>
       </footer>
 
@@ -2371,7 +2077,7 @@ function Dashboard() {
             <div key={t.id} role="status" className="toast">
               <span>{t.msg}</span>
               {t.undo && (
-                <button type="button" className="btn" onClick={() => { t.undo!(); setToasts(prev => prev.filter(x => x.id !== t.id)); }}>{t.actionLabel || "Undo"}</button>
+                <button type="button" className="btn" onClick={() => { t.undo!(); setToasts(prev => prev.filter(x => x.id !== t.id)); }}>Undo</button>
               )}
             </div>
           ))}

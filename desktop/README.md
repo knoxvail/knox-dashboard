@@ -134,8 +134,8 @@ How it fits together:
 - The board's boot script (`SHELL_BOOT` in `app/layout.tsx`) asks the window
   to drop the title bar and then to show itself, so the first frame is already
   seamless. It then marks `<html data-titlebar="own">`.
-- That mark brings up the keys (`app/_board/frame.tsx`) and moves the hint
-  onto their line (`globals.css`, after the deck rules). The deck and the lock
+- That mark brings up the keys (`app/_board/frame.tsx`) and drops the board's
+  own keys below them (`globals.css`, after the deck rules). The deck and the lock
   screen carry `data-tauri-drag-region="deep"`, which Tauri's drag script
   reads: a press anywhere on them moves the window, except on a key or field.
 - Every navigation gives the title bar back (`on_navigation` in
@@ -181,8 +181,8 @@ they were left. The code is `app/_board/sound.tsx`.
   sound made with OpenArt. Like the loop it stays out of the public repo
   (`src-tauri/sounds/key-click.wav`, git-ignored) and reaches the page as
   `window.__dashboardSound.click`. The page decodes it as the deck mounts and
-  plays it at 0.26, as loud as the old click. A browser has no recording, so
-  there the click is made in code from a few milliseconds of shaped noise.
+  plays it at 0.15. A browser has no recording, so there the click is made in
+  code from a few milliseconds of shaped noise, as loud as the recorded one.
   Without the file the app still builds and plays the made click.
 
 Sound can only start after a press, so noise that was left on starts again at
@@ -202,7 +202,8 @@ kept as mono. A 1 ms fade in and a 40 ms fade out keep the cut ends from
 clicking on their own. The level in the page, `RECORDED_CLICK_LEVEL` in
 `app/_board/sound.tsx`, was set so the recorded click carries the same
 K-weighted energy (the measure LUFS uses) as the made one; with a different
-file, start from there and adjust by ear.
+file, start from there and adjust by ear. To make every click louder or softer,
+change it and `CLICK_LEVEL` by the same ratio.
 
 ### Remaking the loop
 
@@ -271,11 +272,10 @@ dev server (a debug build loads `devUrl`):
 - The window keys by hand (minimize, maximize, close), moving the window by
   dragging the deck, and resizing it from its edges with no title bar.
 - New-tab links opening in the default browser.
-- Signing in to Google or Spotify inside the built app. Google can refuse
+- Signing in to Google inside the built app (Spotify works). Google can refuse
   sign-in inside an embedded webview. A debug build cannot finish a sign-in
   where it started: both send the window back to the hosted site
   (`SITE_URL` in their callback routes), not to the dev server.
 - Drag and drop inside the page.
-- Running the installer.
 - The window size on the laptop screen. `"preventOverflow": true` should
   shrink the window to fit.

@@ -29,10 +29,11 @@ const CLICKS_KEY = "knox_clicks"; // "0" once the clicks are turned off
 
 const NOISE_FADE_IN = 1.6;  // seconds
 const NOISE_FADE_OUT = 0.7;
-const CLICK_LEVEL = 0.3;
+const CLICK_LEVEL = 0.17;
 // The recorded click is longer and fuller than the made one. At this level
 // the two are equally loud (same K-weighted energy, the measure LUFS uses).
-const RECORDED_CLICK_LEVEL = 0.26;
+// Change one and the other by the same ratio to keep them matched.
+const RECORDED_CLICK_LEVEL = 0.15;
 // what counts as a key: things that act when pressed, not text fields
 const KEYS = 'button, a[href], [role="button"], [role="tab"], [role="switch"], [role="menuitem"], summary, input[type="checkbox"], input[type="radio"]';
 
