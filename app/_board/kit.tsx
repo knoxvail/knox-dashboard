@@ -25,7 +25,10 @@ export type Event = { id: string; title: string; displayDate: string; displayTim
 export type NowPlaying = {
   connected: boolean; expired?: boolean; playing?: boolean;
   track?: string; artist?: string; album?: string;
-  albumArt?: string; progress?: number; duration?: number;
+  albumArt?: string; progress?: number; duration?: number; // milliseconds
+  deviceName?: string; volume?: number | null; // null: the device keeps its volume to itself
+  shuffle?: boolean; context?: string; // context: the playlist or album it is playing from
+  readAt?: number; // when this was read, on the page's own clock
 };
 export type Playlist = { id: string; name: string; uri: string; image?: string };
 
@@ -181,7 +184,7 @@ export function readVault(): string {
 // The last board that loaded is kept here, so the next visit paints at once
 // and the fresh rows replace it when they land.
 const CACHE_KEY = "knox_board_v1";
-export type BoardCache = { shortTerm?: Project[]; longTerm?: Project[]; actions?: ActionItem[]; goals?: Goal[]; brief?: string };
+export type BoardCache = { shortTerm?: Project[]; longTerm?: Project[]; actions?: ActionItem[]; goals?: Goal[]; blake?: BlakeItem[] };
 export function readBoardCache(): BoardCache | null {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
@@ -220,30 +223,6 @@ export function PanelHeader({ label, right }: { label: string; right?: React.Rea
 export const localIso = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-// Insert text at the caret of a (possibly React-controlled) field. The native
-// value setter + input event is what makes React's onChange see the change;
-// execCommand covers the contentEditable notes canvas.
-export function insertTextAtCursor(el: HTMLElement, text: string, smartPad = true) {
-  el.focus();
-  if (el.isContentEditable) {
-    document.execCommand("insertText", false, text);
-    return;
-  }
-  const input = el as HTMLInputElement | HTMLTextAreaElement;
-  const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-  if (!setter) return;
-  const start = input.selectionStart ?? input.value.length;
-  const end = input.selectionEnd ?? input.value.length;
-  // breathing room when dictating onto the end of existing text (not for
-  // literal single characters like the tap-typed backtick)
-  const pad = smartPad && start > 0 && !/\s/.test(input.value[start - 1] || "") && !/^\s/.test(text) ? " " : "";
-  const next = input.value.slice(0, start) + pad + text + input.value.slice(end);
-  setter.call(input, next);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-  try { input.setSelectionRange(start + pad.length + text.length, start + pad.length + text.length); } catch {}
-}
-
 // plain boolean on purpose — an "el is HTMLElement" predicate would narrow the
 // else-branch to never and break the checks that follow it
 // HTML email → readable plain text. innerText can't be used here: on a parsed
@@ -265,5 +244,6 @@ export function htmlToText(html: string): string {
   } catch { return ""; }
 }
 
+// (a slider is an input too, but nothing is typed into it)
 export const isTextField = (el: Element | null): boolean =>
-  !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || (el as HTMLElement).isContentEditable);
+  !!el && ((el.tagName === "INPUT" && (el as HTMLInputElement).type !== "range") || el.tagName === "TEXTAREA" || (el as HTMLElement).isContentEditable);

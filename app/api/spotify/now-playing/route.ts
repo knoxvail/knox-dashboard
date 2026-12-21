@@ -1,4 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { playerCommand } from "../player";
+
+// what is on, songs and podcast episodes both
+const PLAYER = "/me/player?additional_types=track,episode";
 
 async function spotifyFetch(endpoint: string, token: string) {
   return fetch(`https://api.spotify.com/v1${endpoint}`, {
@@ -32,16 +36,23 @@ async function refreshSpotifyToken(refreshToken: string) {
 }
 
 function buildPlayerResponse(data: any) {
+  const item = data.item;
+  const device = data.device;
   return NextResponse.json({
     connected: true,
     playing: data.is_playing,
-    track: data.item?.name,
-    artist: data.item?.artists?.map((a: any) => a.name).join(", "),
-    album: data.item?.album?.name,
-    albumArt: data.item?.album?.images?.[0]?.url,
+    track: item?.name,
+    // an episode has a show where a song has artists and an album
+    artist: item?.artists?.map((a: any) => a.name).join(", ") || item?.show?.name,
+    album: item?.album?.name,
+    albumArt: (item?.album?.images || item?.images || item?.show?.images)?.[0]?.url,
     progress: data.progress_ms,
-    duration: data.item?.duration_ms,
-    deviceName: data.device?.name,
+    duration: item?.duration_ms,
+    deviceName: device?.name,
+    // null where the device keeps its volume to itself, as phones do
+    volume: device?.supports_volume === false ? null : device?.volume_percent ?? null,
+    shuffle: !!data.shuffle_state,
+    context: data.context?.uri,
   });
 }
 
@@ -65,7 +76,7 @@ async function refreshAndFetch(refreshToken: string) {
 
   let playerData: any = null;
   try {
-    const retry = await spotifyFetch("/me/player", newToken);
+    const retry = await spotifyFetch(PLAYER, newToken);
     if (retry.ok && retry.status !== 204) {
       playerData = await retry.json();
     }
@@ -92,7 +103,7 @@ export async function GET(request: NextRequest) {
   if (!token && refreshToken) return refreshAndFetch(refreshToken);
 
   try {
-    const res = await spotifyFetch("/me/player", token!);
+    const res = await spotifyFetch(PLAYER, token!);
 
     if (res.status === 204) return NextResponse.json({ connected: true, playing: false });
 
@@ -100,6 +111,10 @@ export async function GET(request: NextRequest) {
       if (!refreshToken) return NextResponse.json({ connected: false, expired: true });
       return refreshAndFetch(refreshToken);
     }
+
+    // Too many asks or a bad minute at Spotify: say so, and the board keeps
+    // showing the last good reading.
+    if (!res.ok) return NextResponse.json({ error: "Spotify did not answer" }, { status: 502 });
 
     const data = await res.json();
     return buildPlayerResponse(data);
@@ -113,33 +128,19 @@ export async function POST(request: NextRequest) {
   const token = request.cookies.get("spotify_access_token")?.value;
   if (!token) return NextResponse.json({ error: "Not connected" }, { status: 401 });
 
-  const { action } = await request.json();
-  const endpoints: Record<string, { path: string; method: string }> = {
-    play: { path: "/me/player/play", method: "PUT" },
-    pause: { path: "/me/player/pause", method: "PUT" },
-    next: { path: "/me/player/next", method: "POST" },
-    previous: { path: "/me/player/previous", method: "POST" },
-  };
-
-  const ep = endpoints[action];
-  if (!ep) return NextResponse.json({ error: "Invalid action" }, { status: 400 });
-
-  try {
-    const res = await fetch(`https://api.spotify.com/v1${ep.path}`, {
-      method: ep.method,
-      headers: { Authorization: `Bearer ${token}` },
-    });
-
-    // Spotify returns 204 on success; only report success if it really worked
-    if (!res.ok && res.status !== 204) {
-      const err = await res.json().catch(() => ({}));
-      console.error(`Spotify ${action} failed:`, res.status, err);
-      return NextResponse.json({ error: `${action} failed` }, { status: res.status });
-    }
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    console.error(`POST /api/spotify/now-playing (${action}) error:`, error);
-    return NextResponse.json({ error: "Failed" }, { status: 500 });
+  const { action, position, on } = await request.json().catch(() => ({}));
+  switch (action) {
+    case "play":
+    case "pause":
+      return playerCommand(token, "PUT", `/${action}`);
+    case "next":
+    case "previous":
+      return playerCommand(token, "POST", `/${action}`);
+    case "seek":
+      if (!Number.isFinite(position) || position < 0) break;
+      return playerCommand(token, "PUT", `/seek?position_ms=${Math.round(position)}`);
+    case "shuffle":
+      return playerCommand(token, "PUT", `/shuffle?state=${on === true}`);
   }
+  return NextResponse.json({ error: "Invalid action" }, { status: 400 });
 }

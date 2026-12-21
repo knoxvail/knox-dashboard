@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const revalidate = 0;
 
+// enough to fill the board's mail column, which runs its full height
+const INBOX = "/users/me/messages?maxResults=15&q=in:inbox";
+
 // Two Gmail accounts are supported: "triad" (default — the original cookie
 // names, so existing logins keep working) and "soren". Each account stores its
 // own token pair under its own cookie names.
@@ -65,7 +68,7 @@ async function resolveLinkBase(acct: string, token: string) {
 }
 
 async function fetchEmails(token: string, linkBase: string) {
-  const listRes = await gmailFetch("/users/me/messages?maxResults=8&q=in:inbox", token);
+  const listRes = await gmailFetch(INBOX, token);
   if (!listRes.ok) throw new Error("list_failed");
 
   const listData = await listRes.json();
@@ -175,7 +178,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const listRes = await gmailFetch("/users/me/messages?maxResults=8&q=in:inbox", token!);
+    const listRes = await gmailFetch(INBOX, token!);
 
     if (listRes.status === 401) {
       if (!refreshToken) return NextResponse.json({ connected: false, expired: true, emails: [] });

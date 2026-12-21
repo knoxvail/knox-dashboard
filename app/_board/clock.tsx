@@ -45,30 +45,3 @@ export const DeckDate = memo(function DeckDate() {
     </span>
   );
 });
-
-// The day as a rule: a tick an hour and a taller one every six, what has
-// passed filled in, and now.
-const DIAL_HOURS: [number, string][] = [[360, "6am"], [720, "noon"], [1080, "6pm"]];
-
-export const DayRule = memo(function DayRule() {
-  const now = useNow();
-  const mins = now.getHours() * 60 + now.getMinutes();
-  const at = (m: number) => `${(Math.max(0, Math.min(1440, m)) / 1440) * 100}%`;
-  return (
-    <div
-      className="cc-day"
-      role="img"
-      aria-label={`The day, midnight to midnight: ${Math.round((mins / 1440) * 100)}% gone`}
-      title="The day, midnight to midnight"
-    >
-      <div className="scale">
-        <i className="past" style={{ transform: `scaleX(${mins / 1440})` }} />
-        <svg className="ticks" viewBox="0 0 24 1" preserveAspectRatio="none" aria-hidden focusable="false">
-          {Array.from({ length: 25 }, (_, h) => <line key={h} x1={h} x2={h} y1={h % 6 === 0 ? 0 : 0.5} y2={1} />)}
-        </svg>
-        {DIAL_HOURS.map(([m, t]) => <span key={t} className="h" style={{ left: at(m) }}>{t}</span>)}
-        <i className="now" style={{ left: at(mins) }} />
-      </div>
-    </div>
-  );
-});
