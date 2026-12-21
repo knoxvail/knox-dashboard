@@ -7,8 +7,8 @@
 /* ---- Blake's box ----------------------------------------------------------
    One line per ask: the check, who asked, the title, and a mark once it has
    an answer. */
-[data-pane="blake"] .bk-row { --bk-line: calc(var(--text-md) * 1.35 + var(--space-2xs) * 2); display: flex; align-items: flex-start; gap: var(--space-2xs); min-width: 0; padding: var(--space-2xs) 0; border-bottom: 1px solid var(--glass-rim); }
-[data-pane="blake"] .bk-row:last-child { border-bottom-color: transparent; }
+[data-pane="blake"] .bk-row { --bk-line: calc(var(--text-md) * 1.35 + var(--space-2xs) * 2); display: flex; align-items: flex-start; gap: var(--space-2xs); min-width: 0; padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-xs); border: 1px solid var(--rim-item); background-color: var(--fill-item); transition: border-color var(--dur-micro) var(--ease-out); }
+[data-pane="blake"] .bk-row:hover { border-color: var(--glass-rim); }
 /* the check, the letter and the mark each sit in a cell as tall as the
    title's first line, and are centred in it */
 [data-pane="blake"] .bk-cell { flex-shrink: 0; display: flex; align-items: center; justify-content: center; height: var(--bk-line); }
@@ -28,25 +28,22 @@
 [data-pane="blake"] .bk-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0 0 var(--space-2xs); max-width: 72ch; padding: 0 var(--space-xs); font-size: var(--text-md); line-height: 1.35; color: var(--color-muted); overflow-wrap: anywhere; }
 [data-pane="blake"] .bk-replied { padding: 0 var(--space-2xs); color: var(--color-success); }
 
-/* While the list loads: three bars where the first lines will be. */
+/* While the list loads: three empty boxes where the first ones will be. */
 [data-pane="blake"] .pane-body.bk-loading { overflow: hidden; }
-[data-pane="blake"] .bk-skel { width: 80%; height: var(--space-xs); margin-top: var(--space-sm); background-color: var(--color-wash-2); }
-[data-pane="blake"] .bk-skel:nth-child(2) { width: 66%; }
-[data-pane="blake"] .bk-skel:nth-child(3) { width: 52%; }
+[data-pane="blake"] .bk-skel { height: calc(var(--text-md) * 1.35 + var(--space-md) + 2px); border: 1px solid var(--rim-item); background-color: var(--color-wash-2); }
 
 /* Opened: what he asked for on the left, what was asked of him on the right,
    each its own list under a head that counts what is still open. */
-[data-pane="blake"] .bk-cols { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--glass-rim); }
+[data-pane="blake"] .bk-cols { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 0; }
 [data-pane="blake"] .bk-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 [data-pane="blake"] .bk-col + .bk-col { border-left: 1px solid var(--glass-rim); }
-[data-pane="blake"] .bk-col-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-sm); flex-shrink: 0; min-width: 0; padding: var(--space-sm) var(--pad) var(--space-2xs); }
+[data-pane="blake"] .bk-col-head { display: flex; align-items: baseline; align-content: center; flex-wrap: wrap; justify-content: space-between; gap: var(--space-sm); flex-shrink: 0; min-width: 0; min-height: 2.5rem; padding: 0 var(--pad); border-bottom: 1px solid var(--rim-item); }
 [data-pane="blake"] .bk-col-head h3 { margin: 0; max-width: none; min-width: 0; font-size: var(--text-md); font-weight: 500; line-height: 1.3; color: var(--color-ink-2); }
 [data-pane="blake"] .bk-col-head .fig { flex-shrink: 0; font-family: var(--font-display); font-size: var(--text-lg); line-height: 1; color: var(--color-muted); }
 
 /* The foot: ask him for something, the drop target that is also the way into
    his shelf, and the link to his page. */
 [data-pane="blake"] .bk-foot { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; }
-[data-pane="blake"].is-open .bk-foot { padding: var(--space-xs) var(--pad); border-top: 1px solid var(--glass-rim); }
 [data-pane="blake"] .bk-drop { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2xs); min-width: 0; min-height: var(--ctl-h); padding: 0 var(--space-xs); border: 1px dashed var(--color-rule-3); border-radius: 0; background-color: transparent; color: var(--color-muted); font: 500 var(--text-sm)/1.3 var(--font-body); cursor: default; transition: color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
 [data-pane="blake"] .bk-drop > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-pane="blake"] .bk-drop.is-link { color: var(--color-ink-2); cursor: pointer; }
@@ -101,8 +98,8 @@
 .bk-win .bk-pick:active { background-color: var(--color-wash-3); }
 .bk-win.is-over .bk-pick { border-color: var(--color-accent); background-color: var(--color-accent-wash); color: var(--color-ink); }
 
-/* The shelf: one line per file or link, ruled from the next. */
-.bk-win .bk-list { padding: var(--space-2xs) var(--space-md) var(--space-xs); }
+/* The shelf: one box per file or link. */
+.bk-win .bk-list { padding: var(--space-xs); }
 .bk-win .bk-file { align-items: center; }
 .bk-win .bk-thumb { flex-shrink: 0; display: grid; place-items: center; width: 34px; height: 34px; object-fit: cover; background-color: var(--color-wash-2); color: var(--color-muted); }
 .bk-win .bk-glyph { display: block; flex-shrink: 0; }

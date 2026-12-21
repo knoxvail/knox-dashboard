@@ -334,6 +334,11 @@ dev server (a debug build loads `devUrl`):
 - The window stays see-through: over four colored blocks it shows the same
   colors in use, with another window in use, and opened behind another window.
   The version before went flat grey in the last two.
+- Opening with the computer: started with the two flags, the window fills the
+  screen that holds the point, and the main screen when that one is not there.
+  A second start brings up the window already open, minimized or not, and
+  closes itself. Opened with no network, the board loads by itself a few
+  seconds after the connection is back.
 - The seamless top: the board drops the system title bar before the window
   shows, the keys sit flush in the corner, and the maximize key turns into
   restore while the window fills the screen.

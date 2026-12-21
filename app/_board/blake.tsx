@@ -536,7 +536,7 @@ export function BlakeShelfModal({ onClose, onNotice, onRemoved }: { onClose: () 
           ) : files.length === 0 ? (
             <div className="bk-part"><p className="bk-empty">Nothing on his shelf. Drop files or links on the Blake box to put some there.</p></div>
           ) : (
-            <div className="bk-list">
+            <div className="win-list bk-list">
               {files.map(f => {
                 const isArmed = armed === f.id;
                 return (
