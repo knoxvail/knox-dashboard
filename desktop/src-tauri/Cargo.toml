@@ -1,0 +1,28 @@
+[package]
+name = "dashboard"
+version = "0.1.0"
+description = "Desktop window for the dashboard web app"
+authors = []
+edition = "2024"
+rust-version = "1.92"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "dashboard_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+# serde_json stays even though nothing here names it: the code that
+# tauri::generate_context!() writes refers to ::serde_json.
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+tauri = { version = "2.13.1", features = [] }
+# Used only from Rust, to hand links to the default browser. It is not
+# registered as a plugin, so the page gets no command from it.
+tauri-plugin-opener = "2"
+# Turns the brown noise loop into the data: URL handed to the page.
+base64 = "0.22"

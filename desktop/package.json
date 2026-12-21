@@ -1,0 +1,13 @@
+{
+  "name": "dashboard-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop window for the dashboard, built with Tauri v2.",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

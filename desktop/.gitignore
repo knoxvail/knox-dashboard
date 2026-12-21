@@ -1,0 +1,12 @@
+# Node packages (the Tauri CLI)
+node_modules/
+
+# Rust build output, large after the first build
+src-tauri/target/
+
+# Files Tauri writes during a build
+src-tauri/gen/
+
+# The brown noise loop for the Noise key. It is cut from a recording that is
+# not ours to publish, and this repo is public, so it stays on this computer.
+src-tauri/sounds/

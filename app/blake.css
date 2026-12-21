@@ -1,0 +1,160 @@
+/* Blake's box on the board, its three windows, and the ask box. Tokens only;
+   every colour and face comes from tokens.css and the roles at the top of
+   globals.css. This sheet loads ahead of the shared rules in globals.css, so
+   every rule here is scoped under its surface ([data-pane="blake"], .bk-win,
+   .ask-panel) and outranks the shared class it adjusts. */
+
+/* ---- Blake's box ----------------------------------------------------------
+   One line per ask: the check, who asked, the title, and a mark once it has
+   an answer. */
+[data-pane="blake"] .bk-row { --bk-line: calc(var(--text-md) * 1.35 + var(--space-2xs) * 2); display: flex; align-items: flex-start; gap: var(--space-2xs); min-width: 0; padding: var(--space-2xs) 0; border-bottom: 1px solid var(--glass-rim); }
+[data-pane="blake"] .bk-row:last-child { border-bottom-color: transparent; }
+/* the check, the letter and the mark each sit in a cell as tall as the
+   title's first line, and are centred in it */
+[data-pane="blake"] .bk-cell { flex-shrink: 0; display: flex; align-items: center; justify-content: center; height: var(--bk-line); }
+[data-pane="blake"] .bk-who { width: 1.25rem; font-size: var(--text-sm); font-weight: 500; line-height: 1; color: var(--color-muted); }
+[data-pane="blake"] .bk-who[data-side="K"] { color: var(--color-ink); }
+[data-pane="blake"] .bk-row.is-done .bk-who { color: var(--color-muted); }
+[data-pane="blake"] .bk-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+[data-pane="blake"] .bk-title { min-width: 0; padding: var(--space-2xs) var(--space-xs); border: 0; border-radius: 0; background-color: transparent; color: var(--color-ink); font: inherit; font-size: var(--text-md); line-height: 1.35; text-align: left; overflow-wrap: anywhere; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out); }
+[data-pane="blake"] .bk-title:hover { background-color: var(--color-wash-2); }
+[data-pane="blake"] .bk-title:active { background-color: var(--color-wash-3); }
+/* the ring is drawn inside the title, where the list's edge cannot cut it */
+[data-pane="blake"] .bk-title:focus-visible { outline-offset: -2px; }
+[data-pane="blake"] .bk-row.is-done .bk-title { color: var(--color-muted); text-decoration: line-through; text-decoration-color: var(--color-muted-2); }
+/* on the small box a title keeps to two lines; the open box shows all of it */
+[data-pane="blake"]:not(.is-open) .bk-title > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* the note under a title, on the open box only: two lines at most */
+[data-pane="blake"] .bk-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0 0 var(--space-2xs); max-width: 72ch; padding: 0 var(--space-xs); font-size: var(--text-md); line-height: 1.35; color: var(--color-muted); overflow-wrap: anywhere; }
+[data-pane="blake"] .bk-replied { padding: 0 var(--space-2xs); color: var(--color-success); }
+
+/* While the list loads: three bars where the first lines will be. */
+[data-pane="blake"] .pane-body.bk-loading { overflow: hidden; }
+[data-pane="blake"] .bk-skel { width: 80%; height: var(--space-xs); margin-top: var(--space-sm); background-color: var(--color-wash-2); }
+[data-pane="blake"] .bk-skel:nth-child(2) { width: 66%; }
+[data-pane="blake"] .bk-skel:nth-child(3) { width: 52%; }
+
+/* Opened: what he asked for on the left, what was asked of him on the right,
+   each its own list under a head that counts what is still open. */
+[data-pane="blake"] .bk-cols { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--glass-rim); }
+[data-pane="blake"] .bk-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+[data-pane="blake"] .bk-col + .bk-col { border-left: 1px solid var(--glass-rim); }
+[data-pane="blake"] .bk-col-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-sm); flex-shrink: 0; min-width: 0; padding: var(--space-sm) var(--pad) var(--space-2xs); }
+[data-pane="blake"] .bk-col-head h3 { margin: 0; max-width: none; min-width: 0; font-size: var(--text-md); font-weight: 500; line-height: 1.3; color: var(--color-ink-2); }
+[data-pane="blake"] .bk-col-head .fig { flex-shrink: 0; font-family: var(--font-display); font-size: var(--text-lg); line-height: 1; color: var(--color-muted); }
+
+/* The foot: ask him for something, the drop target that is also the way into
+   his shelf, and the link to his page. */
+[data-pane="blake"] .bk-foot { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; }
+[data-pane="blake"].is-open .bk-foot { padding: var(--space-xs) var(--pad); border-top: 1px solid var(--glass-rim); }
+[data-pane="blake"] .bk-drop { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2xs); min-width: 0; min-height: var(--ctl-h); padding: 0 var(--space-xs); border: 1px dashed var(--color-rule-3); border-radius: 0; background-color: transparent; color: var(--color-muted); font: 500 var(--text-sm)/1.3 var(--font-body); cursor: default; transition: color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
+[data-pane="blake"] .bk-drop > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-pane="blake"] .bk-drop.is-link { color: var(--color-ink-2); cursor: pointer; }
+[data-pane="blake"] .bk-drop.is-link:hover { border-color: var(--color-ink-2); background-color: var(--color-wash); color: var(--color-ink); }
+[data-pane="blake"] .bk-drop.is-link:active { background-color: var(--color-wash-3); }
+[data-pane="blake"] .bk-drop.is-busy { color: var(--color-ink-2); cursor: progress; }
+[data-pane="blake"] .bk-drop.is-live { border-color: var(--color-accent); color: var(--color-ink); }
+[data-pane="blake"].is-open .bk-drop { flex: 0 1 28rem; }
+[data-pane="blake"].is-open .bk-foot > a { margin-left: auto; }
+
+/* ---- Blake's windows --------------------------------------------------------
+   The frame (scrim, box, head, body, foot) is the shared one. Inside, the
+   body is ruled into parts like a form, each under a small label. */
+.bk-win.is-over { outline: 1px dashed var(--color-accent); outline-offset: -3px; }
+.bk-win .bk-head { align-items: flex-start; }
+.bk-win .bk-head-text { flex: 1; min-width: 0; padding: var(--space-2xs) 0; }
+.bk-win .bk-kicker { margin: 0; max-width: none; font-size: var(--text-sm); font-weight: 500; line-height: 1.3; color: var(--color-muted); }
+.bk-win .bk-count { flex-shrink: 0; margin-right: var(--space-xs); font-family: var(--font-display); font-size: var(--text-lg); line-height: 1; font-variant-numeric: lining-nums; color: var(--color-muted); }
+.bk-win .win-body { padding: 0; }
+.bk-win .bk-part { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; padding: var(--space-md); border-bottom: 1px solid var(--glass-rim); }
+.bk-win .bk-part:last-child { border-bottom: 0; }
+.bk-win .bk-label { display: block; margin: 0; max-width: none; font-size: var(--text-sm); font-weight: 500; line-height: 1.3; color: var(--color-muted); }
+.bk-win .bk-part > * + .bk-label { margin-top: var(--space-xs); }
+.bk-win .bk-notes { margin: 0; max-width: none; font-size: var(--text-md); line-height: 1.5; color: var(--color-ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bk-win .bk-empty { margin: 0; max-width: none; font-size: var(--text-md); line-height: 1.45; color: var(--color-muted); }
+/* his answer, set off by one rule down its left side */
+.bk-win .bk-answer { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; padding: var(--space-2xs) 0 var(--space-2xs) var(--space-sm); border-left: 2px solid var(--color-success-rule); }
+.bk-win .bk-answer .bk-notes { color: var(--color-ink); }
+.bk-win .field { width: 100%; border-radius: 0; }
+.bk-win .field::placeholder { color: var(--color-muted); opacity: 1; }
+.bk-win .bk-field-title { font-weight: 500; }
+.bk-win .win-foot .pair { margin-left: auto; }
+
+/* A file or a link as a small box: its name and a way to take it off. One
+   that is waiting to be sent has a dashed edge, like the target it was
+   dropped on. */
+.bk-win .bk-chips { display: flex; flex-wrap: wrap; gap: var(--space-xs); min-width: 0; }
+.bk-win .bk-chip { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; border: 1px solid var(--glass-rim); background-color: var(--color-wash); color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.3; transition: border-color var(--dur-micro) var(--ease-out); }
+.bk-win .bk-chip.is-queued { border-style: dashed; border-color: var(--color-rule-3); background-color: transparent; }
+.bk-win .bk-chip.is-armed { border-color: var(--color-error-rule); }
+.bk-win .bk-chip-name { min-width: 0; padding: 0 var(--space-2xs) 0 var(--space-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
+.bk-win a.bk-chip-name:hover { color: var(--color-ink); text-decoration: underline; text-decoration-color: var(--color-rule-3); text-underline-offset: 0.2em; }
+.bk-win .bk-chip .btn { min-height: 30px; }
+/* the second step of taking something off for good */
+.bk-win .bk-armed, .bk-win .bk-armed:hover { border-color: var(--color-error-rule); color: var(--color-error); }
+.bk-win .bk-chip .bk-armed, .bk-win .bk-chip .bk-armed:hover { border-color: transparent; }
+
+/* Where files are picked: the button opens the picker and the whole window
+   takes the drop. */
+.bk-win .bk-pick { display: block; width: 100%; min-width: 0; padding: var(--space-sm); border: 1px dashed var(--color-rule-3); border-radius: 0; background-color: transparent; color: var(--color-muted); font: 500 var(--text-sm)/1.3 var(--font-body); text-align: center; cursor: pointer; transition: color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
+.bk-win .bk-pick:hover { border-color: var(--color-ink-2); background-color: var(--color-wash); color: var(--color-ink); }
+.bk-win .bk-pick:active { background-color: var(--color-wash-3); }
+.bk-win.is-over .bk-pick { border-color: var(--color-accent); background-color: var(--color-accent-wash); color: var(--color-ink); }
+
+/* The shelf: one line per file or link, ruled from the next. */
+.bk-win .bk-list { padding: var(--space-2xs) var(--space-md) var(--space-xs); }
+.bk-win .bk-file { align-items: center; }
+.bk-win .bk-thumb { flex-shrink: 0; display: grid; place-items: center; width: 34px; height: 34px; object-fit: cover; background-color: var(--color-wash-2); color: var(--color-muted); }
+.bk-win .bk-glyph { display: block; flex-shrink: 0; }
+.bk-win .bk-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-md); color: var(--color-ink); text-decoration: none; }
+.bk-win .bk-file-name:hover { text-decoration: underline; text-decoration-color: var(--color-rule-3); text-underline-offset: 0.2em; }
+.bk-win .bk-file .fig { flex-shrink: 0; white-space: nowrap; }
+.bk-win .bk-file .btn { flex-shrink: 0; min-width: 5.5rem; }
+
+/* ---- The ask box -------------------------------------------------------------
+   A button in the foot's last cell, and the panel it opens over the board,
+   above the foot and in line with the button's right edge. The panel is a
+   dialog, so its fill, rim and frost are the shared ones. It is placed
+   against the window and sized in percentages of it, so it can never be
+   wider or taller than what is on screen. Inside it reads as a transcript:
+   each question under a rule, marked at its left, and the answer below it. */
+.btn.ask-trigger[aria-expanded="true"] { border-color: var(--glass-hi); background-color: var(--color-wash-2); color: var(--color-ink); }
+.ask-panel { position: fixed; right: var(--space-sm); bottom: calc(var(--foot-h) + var(--space-sm)); z-index: calc(var(--z-modal) + 1); display: flex; flex-direction: column; width: min(26rem, calc(100% - var(--space-sm) * 2)); height: min(34rem, calc(100% - var(--foot-h) - var(--space-lg))); min-height: 0; overflow: hidden; color: var(--color-ink); }
+.ask-panel .ask-log { flex: 1; display: flex; flex-direction: column; gap: var(--space-sm); min-height: 0; overflow-y: auto; padding: var(--space-md); }
+.ask-panel .ask-empty { margin: auto; max-width: 28ch; font-size: var(--text-md); line-height: 1.5; color: var(--color-muted); text-align: center; }
+.ask-panel .ask-q { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-xs); color: var(--color-muted); }
+.ask-panel .ask-a + .ask-q { padding-top: var(--space-sm); border-top: 1px solid var(--glass-rim); }
+.ask-panel .ask-q-mark { display: flex; align-items: center; height: calc(var(--text-md) * 1.5); }
+.ask-panel .ask-q p, .ask-panel .ask-a { margin: 0; max-width: none; min-width: 0; font-size: var(--text-md); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-panel .ask-a { color: var(--color-ink); }
+.ask-panel .ask-wait { color: var(--color-muted); }
+.ask-panel .ask-key { display: flex; flex-direction: column; gap: var(--space-xs); flex-shrink: 0; min-width: 0; padding: var(--space-sm) var(--space-md); border-top: 1px solid var(--glass-rim); }
+.ask-panel .ask-row { display: flex; gap: var(--space-xs); min-width: 0; }
+.ask-panel .ask-compose { display: flex; align-items: flex-end; gap: var(--space-xs); flex-shrink: 0; min-width: 0; padding: var(--space-sm) var(--space-md); border-top: 1px solid var(--glass-rim); }
+.ask-panel .field { flex: 1; border-radius: 0; }
+.ask-panel .field::placeholder { color: var(--color-muted); opacity: 1; }
+/* one line of the question box is as tall as the send button beside it */
+.ask-panel .ask-compose textarea.field { padding: var(--space-2xs) var(--space-xs); line-height: 1.4; resize: none; }
+.ask-panel .ask-send { width: var(--ctl-h); height: var(--ctl-h); }
+.ask-panel .ask-send:not(:disabled) { border-color: var(--glass-hi); color: var(--color-ink); }
+
+/* Where the board scrolls, the foot's cells are stacked and the ask button is
+   the last thing on the page, at the left. It can only be pressed once the
+   page is at its end, so the panel still rises from just above it, now in
+   line with its left edge. */
+@media (max-width: 75rem), (max-height: 40rem) {
+  .ask-panel { left: var(--pad); right: auto; width: min(26rem, calc(100% - var(--pad) * 2)); }
+}
+
+/* Narrow screens: the open box stacks its two lists, and its foot goes back
+   to the short labels. */
+@media (max-width: 48rem) {
+  [data-pane="blake"] .bk-cols { grid-template-columns: minmax(0, 1fr); }
+  [data-pane="blake"] .bk-col + .bk-col { border-left: 0; border-top: 1px solid var(--glass-rim); }
+  [data-pane="blake"] .bk-more { display: none; }
+  [data-pane="blake"].is-open .bk-drop { flex: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-pane="blake"] .bk-title, [data-pane="blake"] .bk-drop, .bk-win .bk-chip, .bk-win .bk-pick { transition: none; }
+}
