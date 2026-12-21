@@ -7,31 +7,78 @@ use tauri::{Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
 // debug build loads instead.
 const DASHBOARD_HOSTS: [&str; 3] = ["knox-dashboard-pnsj.vercel.app", "localhost", "127.0.0.1"];
 
-// The brown noise loop for the Noise key on the deck. It is cut from a
-// recording that is not ours to publish, so it lives only in this app: the
-// file is kept out of git, and build.rs turns this on only when it is there.
+// The sounds for the deck. Both stay out of the public repo, so they live only
+// in this app: the files are kept out of git, and build.rs turns each one on
+// only when it is there.
+//
+// The brown noise loop for the Noise key, cut from a recording.
 #[cfg(brown_noise)]
 const BROWN_NOISE: &[u8] = include_bytes!("../sounds/brown-noise.opus");
+// The key click: 98 ms cut from a sound made with OpenArt.
+#[cfg(key_click)]
+const KEY_CLICK: &[u8] = include_bytes!("../sounds/key-click.wav");
 
-// Hands the loop to the page before any of the page's own scripts run, as a
-// data: URL on window.__dashboardSound. The file carries half a second of
-// wrap-around on each side, so the page loops only the 120 seconds between
+#[cfg(any(brown_noise, key_click))]
+fn data_url(mime: &str, bytes: &[u8]) -> String {
+  use base64::Engine;
+  format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+// Hands the sounds to the page before any of the page's own scripts run, as
+// data: URLs on window.__dashboardSound. The noise file carries half a second
+// of wrap-around on each side, so the page loops only the 120 seconds between
 // loopStart and loopEnd, where the encoder had sound on both sides and the
 // seam cannot click. Tauri runs this on every page the window opens, sign-in
 // pages included, so it fills in only the dashboard's own addresses.
-#[cfg(brown_noise)]
+#[allow(unused_mut)]
 fn sound_script() -> Option<String> {
-  use base64::Engine;
-  let data = base64::engine::general_purpose::STANDARD.encode(BROWN_NOISE);
+  let mut fields: Vec<String> = Vec::new();
+  #[cfg(brown_noise)]
+  fields.push(format!(
+    r#"brownNoise:"{}",loopStart:0.5,loopEnd:120.5"#,
+    data_url("audio/ogg", BROWN_NOISE)
+  ));
+  #[cfg(key_click)]
+  fields.push(format!(r#"click:"{}""#, data_url("audio/wav", KEY_CLICK)));
+  if fields.is_empty() {
+    return None;
+  }
   let hosts = serde_json::to_string(&DASHBOARD_HOSTS).ok()?;
+  let fields = fields.join(",");
   Some(format!(
-    r#"(function(){{if({hosts}.indexOf(location.hostname)<0)return;window.__dashboardSound={{brownNoise:"data:audio/ogg;base64,{data}",loopStart:0.5,loopEnd:120.5}};}})();"#
+    r#"(function(){{if({hosts}.indexOf(location.hostname)<0)return;window.__dashboardSound={{{fields}}};}})();"#
   ))
 }
 
-#[cfg(not(brown_noise))]
-fn sound_script() -> Option<String> {
-  None
+// The window's start page: the dev server in a debug build, the hosted site in
+// a release build, the same choice Tauri makes when it opens the window. The
+// back key returns here.
+fn board_url<R: Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+  let config = app.config();
+  let base = if tauri::is_dev() {
+    config.build.dev_url.clone()?
+  } else {
+    match config.build.frontend_dist.as_ref()? {
+      tauri::utils::config::FrontendDist::Url(url) => url.clone(),
+      _ => return None,
+    }
+  };
+  let start = match &config.app.windows.first()?.url {
+    tauri::WebviewUrl::App(path) => path.to_string_lossy().replace('\\', "/"),
+    _ => "/".to_string(),
+  };
+  base.join(&start).ok().map(|url| url.to_string())
+}
+
+// The back key for pages outside the board (see back-key.js).
+fn back_script(board: &str) -> Option<String> {
+  let hosts = serde_json::to_string(&DASHBOARD_HOSTS).ok()?;
+  let board = serde_json::to_string(board).ok()?;
+  Some(
+    include_str!("back-key.js")
+      .replace("__HOSTS__", &hosts)
+      .replace("__BOARD__", &board),
+  )
 }
 
 // The window opens hidden. The board shows it itself, right after it has
@@ -88,6 +135,9 @@ pub fn run() {
           }
         });
       if let Some(script) = sound_script() {
+        window = window.initialization_script(script.as_str());
+      }
+      if let Some(script) = board_url(app.handle()).and_then(|board| back_script(&board)) {
         window = window.initialization_script(script.as_str());
       }
       window.build()?;

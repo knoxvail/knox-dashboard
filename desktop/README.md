@@ -143,10 +143,26 @@ How it fits together:
   for a site that cannot be reached can always be moved and closed. A page
   that never asks is shown once it has loaded, or after four seconds at most.
 
-So until the redesign is live on the hosted site, the installed app keeps the
-system title bar: the live page does not ask yet. To go back to the system
-title bar for good, delete the request in `SHELL_BOOT` and set
-`"visible": true`.
+To go back to the system title bar for good, delete the request in
+`SHELL_BOOT` and set `"visible": true`.
+
+## Back key
+
+The window has no address bar and no back button, so a page that leaves the
+board (a sign-in, a link that opens in the window) would be a dead end. On
+any page that is not the board, the app puts a key in the top left corner,
+an arrow and "Dashboard", that goes straight back to the window's start page:
+the hosted site in the built app, the dev server in a debug build. The board
+is the root page on any of the dashboard's addresses, and it never shows the
+key.
+
+The key is `src-tauri/src/back-key.js`, which `src-tauri/src/lib.rs` runs at
+the start of every page in the main frame. It sits in a closed shadow root,
+so a page's styles and scripts cannot reach it. Its look comes from a
+constructed style sheet and it is built from elements and text only, which is
+what lets it through on sign-in pages: they set strict Content Security
+Policies and require Trusted Types. Alt+Left still works as the browser's own
+back.
 
 ## Sound
 
@@ -160,11 +176,33 @@ they were left. The code is `app/_board/sound.tsx`.
   page's own scripts run, as `window.__dashboardSound` (on the dashboard's own
   addresses only). A browser has no loop, so the Noise key shows only in the
   app. Without the file the app still builds; the key just does not appear.
-- **Clicks** plays a soft key click on every press of a button or link, and on
-  the Alt+digit view keys. It is made in code, so it works in a browser too.
+- **Clicks** plays a key click on every press of a button or link, and on the
+  Alt+digit view keys. In the app it is a recorded click: 98 ms cut from a
+  sound made with OpenArt. Like the loop it stays out of the public repo
+  (`src-tauri/sounds/key-click.wav`, git-ignored) and reaches the page as
+  `window.__dashboardSound.click`. The page decodes it as the deck mounts and
+  plays it at 0.26, as loud as the old click. A browser has no recording, so
+  there the click is made in code from a few milliseconds of shaped noise.
+  Without the file the app still builds and plays the made click.
 
 Sound can only start after a press, so noise that was left on starts again at
 the first click or key after the window opens.
+
+### Remaking the click
+
+From the one-second OpenArt MP3, with ffmpeg, in this folder:
+
+```powershell
+ffmpeg -i click.mp3 -af "atrim=start=0.052:end=0.150,asetpts=PTS-STARTPTS,afade=t=in:d=0.001,afade=t=out:st=0.058:d=0.040:curve=qsin" -ar 48000 -ac 1 -c:a pcm_s16le -map_metadata -1 -fflags +bitexact -flags:a +bitexact src-tauri\sounds\key-click.wav
+```
+
+The strike starts 52 ms into the file and has faded into the noise floor by
+150 ms. The two channels are the same sound (correlation 0.998), so it is
+kept as mono. A 1 ms fade in and a 40 ms fade out keep the cut ends from
+clicking on their own. The level in the page, `RECORDED_CLICK_LEVEL` in
+`app/_board/sound.tsx`, was set so the recorded click carries the same
+K-weighted energy (the measure LUFS uses) as the made one; with a different
+file, start from there and adjust by ear.
 
 ### Remaking the loop
 
@@ -198,8 +236,8 @@ or the padding changes, change `loopStart` and `loopEnd` in
   `src-tauri/capabilities/default.json` lists them: drop the title bar, show,
   minimize, maximize, close, drag. Tauri counts the hosted site as the app's
   own page, so anything added there is handed to that site; keep it to what
-  the window needs. The noise loop reaches the page through a script the
-  window runs on load, not through a command.
+  the window needs. The sounds and the back key reach the page through
+  scripts the window runs on load, not through commands.
 - `"dragDropEnabled": false` turns off Tauri's own file-drop handling. With it
   on, drag and drop inside the page does not work on Windows.
 - The app keeps its own cookies and storage, apart from the browser. Gmail and
@@ -222,14 +260,21 @@ dev server (a debug build loads `devUrl`):
 - The seamless top: the board drops the system title bar before the window
   shows, the keys sit flush in the corner, and the maximize key turns into
   restore while the window fills the screen.
+- The recorded click reaches the page and decodes to 98 ms, mono, 48 kHz.
+- The back key, in a test copy on a throwaway profile: it shows on the
+  Spotify and Google sign-in pages and on a missing page, never on the board,
+  and a real mouse press on it returns to the board, which drops the title
+  bar again.
 
 ## Not tested yet
 
 - The window keys by hand (minimize, maximize, close), moving the window by
   dragging the deck, and resizing it from its edges with no title bar.
 - New-tab links opening in the default browser.
-- Signing in to Google or Spotify inside the window. Google can refuse sign-in
-  inside an embedded webview.
+- Signing in to Google or Spotify inside the built app. Google can refuse
+  sign-in inside an embedded webview. A debug build cannot finish a sign-in
+  where it started: both send the window back to the hosted site
+  (`SITE_URL` in their callback routes), not to the dev server.
 - Drag and drop inside the page.
 - Running the installer.
 - The window size on the laptop screen. `"preventOverflow": true` should

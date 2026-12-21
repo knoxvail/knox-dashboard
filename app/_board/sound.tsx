@@ -10,14 +10,17 @@
 // window.__dashboardSound.brownNoise (a data: URL). A browser has no such
 // thing, so there the Noise key does not show.
 //
-// The click is made here from a few milliseconds of shaped noise: a sharp
-// strike as the key goes down, a softer one as it bottoms out.
+// The click comes the same way: the app hands over a recorded key click
+// (window.__dashboardSound.click, a short WAV), decoded as the deck mounts
+// so the first press already has it. A browser has no recording, so there the
+// click is made here from a few milliseconds of shaped noise: a sharp strike
+// as the key goes down, a softer one as it bottoms out.
 
 import { useEffect, useRef, useState } from "react";
 
 type SoundWindow = Window & {
-  // loopStart and loopEnd (seconds) mark the part of the file that loops
-  __dashboardSound?: { brownNoise?: string; loopStart?: number; loopEnd?: number };
+  // loopStart and loopEnd (seconds) mark the part of the noise file that loops
+  __dashboardSound?: { brownNoise?: string; loopStart?: number; loopEnd?: number; click?: string };
   webkitAudioContext?: typeof AudioContext;
 };
 
@@ -27,6 +30,9 @@ const CLICKS_KEY = "knox_clicks"; // "0" once the clicks are turned off
 const NOISE_FADE_IN = 1.6;  // seconds
 const NOISE_FADE_OUT = 0.7;
 const CLICK_LEVEL = 0.3;
+// The recorded click is longer and fuller than the made one. At this level
+// the two are equally loud (same K-weighted energy, the measure LUFS uses).
+const RECORDED_CLICK_LEVEL = 0.26;
 // what counts as a key: things that act when pressed, not text fields
 const KEYS = 'button, a[href], [role="button"], [role="tab"], [role="switch"], [role="menuitem"], summary, input[type="checkbox"], input[type="radio"]';
 
@@ -51,7 +57,26 @@ function wake(c: AudioContext) {
 
 let clicksOn = true;
 let clickBuffer: AudioBuffer | null = null;
+let recordedClick: AudioBuffer | null = null;
+let recordedClickLoading = false;
 let lastClick = 0;
+
+// Decodes the app's recorded click ahead of the first press. An offline
+// context decodes without a press and without waking the page's audio; the
+// buffer it gives plays in any context.
+function loadRecordedClick() {
+  if (recordedClick || recordedClickLoading || typeof window === "undefined") return;
+  const url = (window as SoundWindow).__dashboardSound?.click;
+  if (!url || typeof OfflineAudioContext === "undefined") return;
+  recordedClickLoading = true;
+  fetch(url)
+    .then((r) => r.arrayBuffer())
+    .then((bytes) => new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes))
+    .then(
+      (buffer) => { recordedClick = buffer; },
+      () => { recordedClickLoading = false; },
+    );
+}
 
 function makeClick(c: BaseAudioContext): AudioBuffer {
   const rate = c.sampleRate;
@@ -79,17 +104,23 @@ export function keyClick() {
   const now = c.currentTime;
   if (now - lastClick < 0.025) return;
   lastClick = now;
-  clickBuffer ??= makeClick(c);
   const source = c.createBufferSource();
-  source.buffer = clickBuffer;
-  const tone = c.createBiquadFilter();
-  tone.type = "bandpass";
-  tone.frequency.value = 2600;
-  tone.Q.value = 0.7;
   const level = c.createGain();
-  level.gain.value = CLICK_LEVEL;
-  source.connect(tone);
-  tone.connect(level);
+  if (recordedClick) {
+    source.buffer = recordedClick;
+    level.gain.value = RECORDED_CLICK_LEVEL;
+    source.connect(level);
+  } else {
+    clickBuffer ??= makeClick(c);
+    source.buffer = clickBuffer;
+    const tone = c.createBiquadFilter();
+    tone.type = "bandpass";
+    tone.frequency.value = 2600;
+    tone.Q.value = 0.7;
+    level.gain.value = CLICK_LEVEL;
+    source.connect(tone);
+    tone.connect(level);
+  }
   level.connect(c.destination);
   source.start(now);
 }
@@ -170,8 +201,10 @@ export function SoundKeys() {
   const [clicks, setClicks] = useState(true);
   const noiseRef = useRef(false);
 
-  // read the device's settings once, on the client
+  // read the device's settings once, on the client, and get the app's
+  // recorded click ready
   useEffect(() => {
+    loadRecordedClick();
     setHasTrack(!!trackUrl());
     try {
       setClicks(localStorage.getItem(CLICKS_KEY) !== "0");
