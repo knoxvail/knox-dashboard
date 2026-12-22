@@ -275,7 +275,7 @@ const byOrder = (a: { order?: number | null }, b: { order?: number | null }) => 
 // clients sort by priority rating (5 → 0, highest first), then by manual Order
 const byClient = (a: Task, b: Task) => (b.rating ?? 0) - (a.rating ?? 0) || byOrder(a, b);
 
-// One row of Today, which holds up to six. Finishing an item does not remove
+// One item of Today, which holds up to six. Finishing an item does not remove
 // it: it crosses out in place and stays clickable so the plan is still
 // readable, and the check toggles back off. Deliberately spare: number, title,
 // and a mark when a plan is waiting. The why and the links live inside the
@@ -284,7 +284,7 @@ function ActionCard({ action, index, onOpen, onToggleDone, onReorder }: {
   action: ActionItem; index: number; onOpen: () => void; onToggleDone: (done: boolean) => void;
   onReorder?: (draggedId: string, targetId: string, placeBefore: boolean) => void;
 }) {
-  const [overSide, setOverSide] = useState<null | "top" | "bottom">(null); // where a dragged card would land
+  const [overSide, setOverSide] = useState<null | "left" | "right" | "top" | "bottom">(null); // where a dragged card would land
   const dragging = useRef(false); // tells a drag from a click
   const done = !!action.done;
   return (
@@ -306,7 +306,9 @@ function ActionCard({ action, index, onOpen, onToggleDone, onReorder }: {
         if (!e.dataTransfer.types.includes("x-today") || dragging.current) return;
         e.preventDefault(); e.stopPropagation();
         const b = e.currentTarget.getBoundingClientRect();
-        setOverSide(e.clientY - b.top < b.height / 2 ? "top" : "bottom");
+        // side by side in the strip on a wide board, stacked on a narrow one
+        const strip = getComputedStyle(e.currentTarget.parentElement!).display === "grid";
+        setOverSide(strip ? (e.clientX - b.left < b.width / 2 ? "left" : "right") : e.clientY - b.top < b.height / 2 ? "top" : "bottom");
       }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOverSide(null); }}
       onDrop={(e) => {
@@ -315,7 +317,7 @@ function ActionCard({ action, index, onOpen, onToggleDone, onReorder }: {
         if (!e.dataTransfer.types.includes("x-today")) return;
         e.preventDefault(); e.stopPropagation();
         const draggedId = e.dataTransfer.getData("text/plain");
-        if (draggedId && draggedId !== action.id) onReorder?.(draggedId, action.id, side !== "bottom");
+        if (draggedId && draggedId !== action.id) onReorder?.(draggedId, action.id, side !== "bottom" && side !== "right");
       }}
       onClick={() => { if (dragging.current) return; onOpen(); }}
       onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(); } }}
@@ -1780,7 +1782,7 @@ function Dashboard() {
       </div>
 
       <main className="cc-main" id="board">
-        {/* Blake at the top of the left column, the tallest box in it */}
+        {/* Blake at the top of the left column, only as tall as what is in it */}
         <BlakePane
           open={openPane === "blake"} onToggle={() => togglePane("blake")}
           items={blakeItems} loading={loading} fileCount={blakeFileCount} sending={blakeSending}
@@ -1788,15 +1790,18 @@ function Dashboard() {
           onClearDone={clearBlakeDone} onDropFiles={sendFilesToBlake} onOpenShelf={() => setBlakeShelfOpen(true)}
         />
 
-        {/* Today: the day's six, numbered, a small box over the queue it is
-            filled from. The whole box takes a dragged queue row, and it stays
-            up beside the open queue. */}
+        {/* Today: the day's six, numbered, in a strip across the top beside
+            Blake. The whole strip takes a dragged queue row, and it stays up
+            over the open queue. */}
         <section
           className={todayDrag ? "pane cc-today is-over" : "pane cc-today"}
           aria-label="Today"
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes("x-today")) return; // each card handles its own reorder
-            e.preventDefault(); e.dataTransfer.dropEffect = "move";
+            e.preventDefault();
+            // only a row of the board lands here; a file meant for Blake, next door, does not
+            if (!e.dataTransfer.types.some(t => t.startsWith("x-list/"))) { e.dataTransfer.dropEffect = "none"; return; }
+            e.dataTransfer.dropEffect = "move";
             if (!todayDrag) setTodayDrag(true);
           }}
           onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setTodayDrag(false); }}

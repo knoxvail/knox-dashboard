@@ -299,6 +299,18 @@ function AttachBox({ over, linkDraft, onFiles, onLinks, onLinkDraft, onLinkCommi
 // sent, a written answer, files to send back, and the two ways to close it.
 // K side (asked of him): what went with the ask, his answer with its files,
 // and a check-off.
+// Escape closes a window wherever the focus has got to, and only the window: it
+// is heard after the board's own key handler has seen that one is open.
+function useEscape(onClose: () => void) {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close.current(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}
+
 export function BlakeReplyModal({ item, onClose, onReply, onAttachAsk, onToggle, onNotice }: {
   item: BlakeItem; onClose: () => void;
   onReply: (id: string, text: string, files: File[], links: string[], justCheck: boolean) => Promise<void>;
@@ -306,6 +318,7 @@ export function BlakeReplyModal({ item, onClose, onReply, onAttachAsk, onToggle,
   onToggle: (id: string, done: boolean) => Promise<void>;
   onNotice: (msg: string) => void;
 }) {
+  useEscape(onClose);
   const kSide = item.side === "K";
   const [text, setText] = useState(item.response || "");
   const [queued, setQueued] = useState<Pending[]>([]);
@@ -378,7 +391,6 @@ export function BlakeReplyModal({ item, onClose, onReply, onAttachAsk, onToggle,
         role="dialog" aria-label="Reply to Blake"
         className={over ? "win win--narrow bk-win is-over" : "win win--narrow bk-win"}
         onClick={e => e.stopPropagation()}
-        onKeyDown={e => { if (e.key === "Escape") onClose(); }}
         onDragOver={e => { if (!e.dataTransfer.types.includes("Files") && !dragHasLink(e.dataTransfer)) return; e.preventDefault(); if (!over) setOver(true); }}
         onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
         onDrop={e => {
@@ -490,6 +502,7 @@ export function BlakeReplyModal({ item, onClose, onReply, onAttachAsk, onToggle,
 
 // Everything on Blake's loose shelf, with a way to take a wrong upload back.
 export function BlakeShelfModal({ onClose, onNotice, onRemoved }: { onClose: () => void; onNotice: (msg: string) => void; onRemoved: () => void }) {
+  useEscape(onClose);
   const [files, setFiles] = useState<BlakeFile[] | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
   useEffect(() => {
@@ -523,7 +536,6 @@ export function BlakeShelfModal({ onClose, onNotice, onRemoved }: { onClose: () 
         role="dialog" aria-label="Blake’s shelf"
         className="win win--narrow bk-win"
         onClick={e => e.stopPropagation()}
-        onKeyDown={e => { if (e.key === "Escape") onClose(); }}
       >
         <header className="win-head">
           <h2 className="win-title">Blake’s shelf</h2>
@@ -574,6 +586,7 @@ export function BlakeAskModal({ onClose, onSend }: {
   onClose: () => void;
   onSend: (title: string, notes: string, files: File[], links: string[]) => Promise<boolean>;
 }) {
+  useEscape(onClose);
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
   const [queued, setQueued] = useState<Pending[]>([]);
@@ -608,7 +621,6 @@ export function BlakeAskModal({ onClose, onSend }: {
         role="dialog" aria-label="Ask Blake"
         className={over ? "win win--narrow bk-win is-over" : "win win--narrow bk-win"}
         onClick={e => e.stopPropagation()}
-        onKeyDown={e => { if (e.key === "Escape") onClose(); }}
         onDragOver={e => { if (!e.dataTransfer.types.includes("Files") && !dragHasLink(e.dataTransfer)) return; e.preventDefault(); if (!over) setOver(true); }}
         onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
         onDrop={e => {
