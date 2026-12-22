@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef, forwardRef, useImperativeHandle } from "react";
-import { CheckIcon, DoneButton, ExpandButton, Icon, PANES, htmlToText, isTextField, readBoardCache, readVault, writeBoardCache } from "./_board/kit";
+import { CheckIcon, DoneButton, ExpandButton, Icon, PANES, htmlToText, isTextField, onLocalDay, readBoardCache, readVault, writeBoardCache } from "./_board/kit";
 import type { ActionItem, BlakeItem, ChecklistItem, Email, Goal, PaneKey, Project, SavedLink, Task, Verse } from "./_board/kit";
 import { DeckClock, DeckDate } from "./_board/clock";
 import { MailPane, type MailState } from "./_board/mail";
@@ -743,7 +743,7 @@ function Dashboard() {
       const data = await res.json();
       if (typeof data.connected !== "boolean") throw new Error("mail");
       setMailState(data.connected ? "in" : "out");
-      setEmails(data.emails || []);
+      setEmails((data.emails || []).map(onLocalDay));
     } catch {
       setMailState(s => (s === "in" ? s : "down")); // what is on screen stays
     }
@@ -754,7 +754,7 @@ function Dashboard() {
       const res = await fetch("/api/zoho");
       const data = await res.json();
       setSorenConnected(data.connected);
-      setSorenEmails(data.emails || []);
+      setSorenEmails((data.emails || []).map(onLocalDay));
     } catch {}
   }, []);
 

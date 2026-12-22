@@ -123,11 +123,10 @@ async function fetchEmails(token: string) {
     const from = m.sender || (m.fromAddress || "").replace(/<.*>/, "").trim() || m.fromAddress || "";
     const subject = m.subject || "(no subject)";
     const ms = Number(m.receivedTime);
-    const date = Number.isFinite(ms) && ms > 0
-      ? new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric" })
-      : "";
+    const at = Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : ""; // the board turns this into its own day
+    const date = at && new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Los_Angeles" });
     const link = `https://mail.zoho.com/zm/#mail/folder/inbox/p/${m.messageId}`;
-    return { id: String(m.messageId), from, subject, date, link };
+    return { id: String(m.messageId), from, subject, date, at, link };
   });
 }
 

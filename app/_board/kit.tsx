@@ -20,7 +20,11 @@ export type BlakeFile = { id: string; name: string; url: string; kind: "image" |
 // something queued to go to Blake before it is sent: a picked file or a pasted link
 export type Pending = File | { link: string };
 export type Verse = { ref: string; text: string };
-export type Email = { id: string; from: string; subject: string; date: string; link: string };
+export type Email = { id: string; from: string; subject: string; date: string; link: string; at?: string }; // at: when it was sent, to the second
+// A message's day, worked out in the browser. The server keeps London time, where
+// an evening in California is already tomorrow.
+export const onLocalDay = (m: Email): Email =>
+  m.at ? { ...m, date: new Date(m.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) } : m;
 export type Event = { id: string; title: string; displayDate: string; displayTime: string; type: string; editDate?: string; editTime?: string };
 export type NowPlaying = {
   connected: boolean; expired?: boolean; playing?: boolean;

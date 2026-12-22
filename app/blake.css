@@ -62,8 +62,12 @@
 [data-pane="blake"] .bk-drop > .bk-glyph { flex-shrink: 0; }
 [data-pane="blake"] .bk-drop.is-busy { color: var(--color-ink-2); cursor: progress; }
 [data-pane="blake"] .bk-drop.is-live { outline-color: var(--color-accent); color: var(--color-ink); }
-/* a window short of room says it in two words */
-@media (max-width: 89.99rem) { [data-pane="blake"] .bk-more { display: none; } }
+/* a window short of room says it in two words, closer together */
+@media (max-width: 89.99rem) {
+  [data-pane="blake"] .bk-more { display: none; }
+  [data-pane="blake"] .bk-key, [data-pane="blake"] .bk-quiet { padding: 0 var(--space-sm); }
+}
+@media (max-width: 30rem) { [data-pane="blake"] .bk-drop > .bk-glyph { display: none; } }
 
 /* ---- Blake's windows --------------------------------------------------------
    The frame (scrim, box, head, body, foot) is the shared one. Inside, the

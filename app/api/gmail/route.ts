@@ -94,10 +94,13 @@ async function fetchEmails(token: string, linkBase: string, listed?: Response) {
 
       const from = get("From").replace(/<.*>/, "").trim() || get("From");
       const subject = get("Subject") || "(no subject)";
-      const date = new Date(get("Date")).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      // the board turns `at` into its own day; `date` is there for a page still open from before
+      const sent = new Date(get("Date"));
+      const at = isNaN(sent.getTime()) ? "" : sent.toISOString();
+      const date = at && sent.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Los_Angeles" });
       const link = `${linkBase}#all/${msg.threadId}`;
 
-      return { id: msg.id, from, subject, date, link };
+      return { id: msg.id, from, subject, date, at, link };
     })
   );
   const loaded = rows.filter(Boolean);

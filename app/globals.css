@@ -100,7 +100,7 @@ button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
 kbd { font-family: var(--font-body); font-size: var(--text-sm); padding: 0 var(--space-xs); border: 1px solid var(--glass-rim); color: var(--color-ink-2); }
 
 /* Titles: wide capitals, one size, one weight. */
-.pane-head h2, .pane-head h3, .pane-head .title, .cc-today-head h2, .stage-head h2 { margin: 0; max-width: none; font-family: var(--font-title); font-size: 1rem; font-weight: 600; letter-spacing: var(--tracking-title); line-height: 1.15; text-transform: uppercase; color: var(--color-ink); white-space: nowrap; }
+.pane-head h2, .pane-head h3, .pane-head .title, .stage-head h2 { margin: 0; max-width: none; font-family: var(--font-title); font-size: 1rem; font-weight: 600; letter-spacing: var(--tracking-title); line-height: 1.15; text-transform: uppercase; color: var(--color-ink); white-space: nowrap; }
 
 /* Figures: small ones stay in the reading face, set in columns; the ones
    meant to be looked at take the serif. */
@@ -164,7 +164,7 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .cc { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; color: var(--color-ink); background-color: var(--color-paper); }
 :root[data-shell="desktop"] .cc { background-color: color-mix(in oklab, var(--color-paper) var(--shell-slab), transparent); }
 .cc > * { flex-shrink: 0; }
-.cc-deck, .cc-bar, .cc-today, .cc-foot, .pane { background-color: var(--glass-1); }
+.cc-deck, .cc-bar, .cc-foot, .pane { background-color: var(--glass-1); }
 
 /* The deck: the date, the clock and the quiet keys. */
 .cc-deck { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-lg); min-height: var(--deck-h); padding: var(--space-xs) var(--pad); border-bottom: 1px solid var(--rim-section); }
@@ -219,7 +219,7 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
   .cc-nav .home { font-size: 2rem; }
 }
 @media (max-height: 50rem) { .cc-bar { --bar-h: 3.5rem; } }
-@media (min-height: 40.01rem) and (max-height: 50rem) { .cc:not([data-open]) .cc-main { grid-template-rows: auto fit-content(20%) fit-content(42%) minmax(9rem, 1fr); } }
+@media (min-height: 40.01rem) and (max-height: 50rem) { .cc:not([data-open]) .cc-main { grid-template-rows: auto fit-content(17%) fit-content(38.5%) minmax(11rem, 1fr); } }
 
 /* The Music key and the player, in boxes as tall as the row, like the tabs: the
    key with its name, the cover and what is on, the place in the track as a line
@@ -612,6 +612,16 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .bank .btn, .bank ~ .btn { padding: 0 var(--space-xs); }
   .cc-clock time { font-size: 4rem; }
 }
+/* too narrow for his whole handle on one line */
+@media (max-width: 56rem) {
+  /* his keys take a line under his name, and the notices one under that */
+  .pane-head.bk-handle, .bk-handle .bk-keys { flex-wrap: wrap; }
+  .pane > .bk-handle > .bk-corner { flex: 1 0 100%; min-height: var(--pane-head-h); }
+  .bk-handle .bk-keys { flex: 1 0 100%; }
+  .bk-handle .bk-key, .bk-handle .bk-quiet { min-height: 2.75rem; border-top: 1px solid var(--glass-rim); }
+  .bk-handle .bk-keys > .icon-btn { border-top: 1px solid var(--glass-rim); }
+  .bk-handle .bk-news { order: 1; flex: 1 0 100%; flex-wrap: wrap; }
+}
 @media (max-width: 48rem) {
   .cc-deck { grid-template-columns: minmax(0, 1fr); }
   /* the opened map, then its goals under it, as long as they run */
@@ -621,13 +631,6 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .cc-clock { justify-self: start; }
   .cc-nav button, .strip .name { padding-inline: var(--space-xs); font-size: var(--text-sm); }
   .cc-nav .home { font-size: var(--text-lg); }
-  /* his keys take a line under his name, and the notices one under that */
-  .pane-head.bk-handle, .bk-handle .bk-keys { flex-wrap: wrap; }
-  .pane > .bk-handle > .bk-corner { flex: 1 0 100%; min-height: var(--pane-head-h); }
-  .bk-handle .bk-keys { flex: 1 0 100%; }
-  .bk-handle .bk-key, .bk-handle .bk-quiet { min-height: 2.75rem; border-top: 1px solid var(--glass-rim); }
-  .bk-handle .bk-keys > .icon-btn { border-top: 1px solid var(--glass-rim); }
-  .bk-handle .bk-news { order: 1; flex: 1 0 100%; flex-wrap: wrap; }
   .strip .who { padding: 0 var(--space-xs); }
   .strip .t { font-size: var(--text-md); }
   .strip .ctl button { width: 2.75rem; }
