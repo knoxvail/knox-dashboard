@@ -1780,8 +1780,7 @@ function Dashboard() {
       </div>
 
       <main className="cc-main" id="board">
-        {/* Blake: his keys and notices run across the top, his list drops down
-            the left from them. One box, the shape of a pan and its handle. */}
+        {/* Blake at the top of the left column, the tallest box in it */}
         <BlakePane
           open={openPane === "blake"} onToggle={() => togglePane("blake")}
           items={blakeItems} loading={loading} fileCount={blakeFileCount} sending={blakeSending}

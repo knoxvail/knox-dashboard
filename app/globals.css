@@ -219,7 +219,6 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
   .cc-nav .home { font-size: 2rem; }
 }
 @media (max-height: 50rem) { .cc-bar { --bar-h: 3.5rem; } }
-@media (min-height: 40.01rem) and (max-height: 50rem) { .cc:not([data-open]) .cc-main { grid-template-rows: auto fit-content(17%) fit-content(38.5%) minmax(11rem, 1fr); } }
 
 /* The Music key and the player, in boxes as tall as the row, like the tabs: the
    key with its name, the cover and what is on, the place in the track as a line
@@ -269,18 +268,18 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .fader--line::-moz-range-thumb { background: var(--color-accent); }
 .fader--line:disabled { cursor: default; }
 
-/* The board. Blake's box is the shape of a pan and its handle: his keys and
-   notices run across the top, his list drops down the left. Under his list come
-   Today and the queue it is filled from, each as tall as it needs; the map has
-   the middle to itself and the mail runs down the right. Any box opens to fill
-   the board; the rest step aside until it is put back. */
-.cc-main { --col-left: 26rem; flex: 1 1 0; display: grid; min-height: 0; grid-template-columns: var(--col-left) minmax(0, 1fr) minmax(16rem, 21rem); grid-template-rows: auto fit-content(30%) fit-content(42%) minmax(11rem, 1fr); }
-.cc-main > [data-pane="blake"]:not(.is-open) { display: contents; }
-.cc-main > .cc-today, .cc-main > [data-pane="queue"] { grid-column: 1; border-top: 1px solid var(--rim-section); border-right: 1px solid var(--rim-section); }
-.cc-main > .cc-today { grid-row: 3; }
-.cc-main > [data-pane="queue"] { grid-row: 4; }
-.cc-main > [data-pane="map"] { grid-column: 2; grid-row: 2 / 5; border-top: 1px solid var(--rim-section); }
-.cc-main > [data-pane="mail"] { grid-column: 3; grid-row: 2 / 5; border-top: 1px solid var(--rim-section); border-left: 1px solid var(--rim-section); }
+/* The board. Down the left: Blake's box, the tallest there and always the same
+   height, so there is room for what lands in it; Today in a small one, as tall
+   as it needs; and the queue it is filled from. The map has the middle to itself
+   and the mail runs down the right. Any box opens to fill the board; the rest
+   step aside until it is put back. */
+.cc-main { flex: 1 1 0; display: grid; min-height: 0; grid-template-columns: 26rem minmax(0, 1fr) minmax(16rem, 21rem); grid-template-rows: 40% fit-content(27%) minmax(9rem, 1fr); }
+.cc-main > [data-pane="blake"], .cc-main > .cc-today, .cc-main > [data-pane="queue"] { grid-column: 1; border-right: 1px solid var(--rim-section); }
+.cc-main > [data-pane="blake"] { grid-row: 1; }
+.cc-main > .cc-today { grid-row: 2; border-top: 1px solid var(--rim-section); }
+.cc-main > [data-pane="queue"] { grid-row: 3; border-top: 1px solid var(--rim-section); }
+.cc-main > [data-pane="map"] { grid-column: 2; grid-row: 1 / -1; }
+.cc-main > [data-pane="mail"] { grid-column: 3; grid-row: 1 / -1; border-left: 1px solid var(--rim-section); }
 .cc[data-open] .cc-main { grid-template-rows: minmax(0, 1fr); }
 .cc[data-open] .cc-main > :not(.is-open) { display: none; }
 .cc[data-open] .cc-main > .is-open { grid-column: 1 / -1; grid-row: 1 / -1; border: 0; }
@@ -301,14 +300,6 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .pane-empty { margin: 0; padding: var(--space-xs); color: var(--color-muted); font-size: var(--text-md); max-width: none; }
 .pane-connect { align-items: flex-start; justify-content: center; gap: var(--space-sm); padding: var(--pad); }
 .pane-connect .pane-empty { padding: 0; }
-/* Blake's two parts are one box: one fill, a shade lighter than the rest, and no
-   line where they meet. The line under the handle belongs to what is under it. */
-.pane-head.bk-handle { min-height: 3.25rem; padding: 0; gap: 0; align-items: stretch; justify-content: flex-start; }
-.pane:not(.is-open) > .bk-handle, .pane-body.bk-pan { border: 0; background: linear-gradient(var(--color-wash), var(--color-wash)), var(--glass-1); }
-.pane:not(.is-open) > .bk-handle { grid-column: 1 / -1; grid-row: 1; }
-.pane:not(.is-open) > .bk-handle > .bk-corner { flex: 0 0 var(--col-left); }
-.pane-body.bk-pan { grid-column: 1; grid-row: 2; min-height: 5.5rem; padding-top: 0; border-right: 1px solid var(--rim-section); }
-.pane.is-over:not(.is-open) > .bk-handle, .pane.is-over > .bk-pan { background: linear-gradient(var(--color-accent-wash), var(--color-accent-wash)), var(--glass-1); }
 /* An open box has room: its text sits in a wider margin. */
 .pane.is-open { --pad: var(--space-lg); }
 .pane.is-open .pane-connect { align-items: center; text-align: center; }
@@ -570,16 +561,15 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .cc-acts { grid-column: 1 / -1; flex-wrap: wrap; justify-content: flex-start; }
   .cc-bar { --tab: calc(100cqi / 6); flex-direction: column; }
   .cc-nav { overflow-x: auto; scrollbar-width: none; border-right: 0; border-bottom: 1px solid var(--glass-rim); }
-  /* The same board in two columns: his list, Today and the queue on the left, the
+  /* The same board in two columns: Blake, Today and the queue on the left, the
      mail beside them, the map under it all. It grows with its boxes, so the foot
      always comes after them. */
-  .cc-main { --col-left: auto; flex: 1 0 auto; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .cc:not([data-open]) .cc-main { grid-template-rows: auto auto auto 26rem 28rem; }
-  .pane-body.bk-pan { max-height: 16rem; border-right: 0; }
-  .cc-main > .cc-today { max-height: 24rem; border-right: 0; }
-  .cc-main > [data-pane="queue"] { border-right: 0; }
-  .cc-main > [data-pane="map"] { grid-column: 1 / -1; grid-row: 5; }
-  .cc-main > [data-pane="mail"] { grid-column: 2; contain: size; }
+  .cc-main { flex: 1 0 auto; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cc:not([data-open]) .cc-main { grid-template-rows: 20rem auto 26rem 28rem; }
+  .cc-main > [data-pane="blake"], .cc-main > .cc-today, .cc-main > [data-pane="queue"] { border-right: 0; }
+  .cc-main > .cc-today { max-height: 24rem; }
+  .cc-main > [data-pane="map"] { grid-column: 1 / -1; grid-row: 4; border-top: 1px solid var(--rim-section); }
+  .cc-main > [data-pane="mail"] { grid-column: 2; grid-row: 1 / 4; contain: size; }
   .cc[data-open] .cc-main > .is-open { contain: none; }
   .cc[data-open="queue"] .cc-main { grid-template-rows: auto auto; }
   .cc[data-open="queue"] .cc-main > .cc-today { grid-column: 1 / -1; }
@@ -612,16 +602,6 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .bank .btn, .bank ~ .btn { padding: 0 var(--space-xs); }
   .cc-clock time { font-size: 4rem; }
 }
-/* too narrow for his whole handle on one line */
-@media (max-width: 56rem) {
-  /* his keys take a line under his name, and the notices one under that */
-  .pane-head.bk-handle, .bk-handle .bk-keys { flex-wrap: wrap; }
-  .pane > .bk-handle > .bk-corner { flex: 1 0 100%; min-height: var(--pane-head-h); }
-  .bk-handle .bk-keys { flex: 1 0 100%; }
-  .bk-handle .bk-key, .bk-handle .bk-quiet { min-height: 2.75rem; border-top: 1px solid var(--glass-rim); }
-  .bk-handle .bk-keys > .icon-btn { border-top: 1px solid var(--glass-rim); }
-  .bk-handle .bk-news { order: 1; flex: 1 0 100%; flex-wrap: wrap; }
-}
 @media (max-width: 48rem) {
   .cc-deck { grid-template-columns: minmax(0, 1fr); }
   /* the opened map, then its goals under it, as long as they run */
@@ -637,9 +617,9 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .strip > .level { display: none; }
   /* one column, each box its own height */
   .cc-main { grid-template-columns: minmax(0, 1fr); }
-  .cc:not([data-open]) .cc-main { grid-template-rows: auto auto auto 26rem 28rem 24rem; }
+  .cc:not([data-open]) .cc-main { grid-template-rows: 20rem auto 26rem 28rem 24rem; }
   .cc-main > [data-pane] { grid-column: 1; border-left: 0; }
-  .cc-main > [data-pane="mail"] { grid-row: 6; }
+  .cc-main > [data-pane="mail"] { grid-row: 5; border-top: 1px solid var(--rim-section); }
   .pane.is-open .queue-cols, .mail { grid-template-columns: minmax(0, 1fr); }
   .queue-col + .queue-col { border-left: 0; border-top: 1px solid var(--glass-rim); }
   .mail { grid-template-rows: minmax(10rem, 40%) minmax(0, 1fr); }
