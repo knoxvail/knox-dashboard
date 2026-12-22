@@ -119,18 +119,10 @@ function BlakeRow({ item, wide, onCheck, onOpenItem }: {
   );
 }
 
-// Something of Blake's that wants a look: how many, and what they are.
-function Notice({ n, what, hot, onPress }: { n: number; what: string; hot?: boolean; onPress: () => void }) {
-  return (
-    <button type="button" className="bk-key bk-notice" data-hot={hot || undefined} onClick={onPress}><b>{n}</b>{what}</button>
-  );
-}
-
-// Blake on the board, one box in the shape of a pan and its handle: the keys
-// and the notices run across the top, his list drops down the left. He adds and
-// removes from his own app; here the items can be checked off, the finished
-// ones cleared, and files or links dropped anywhere on the box go to his page.
-// Opened, the box splits into what he asked for and what was asked of him.
+// Blake's list on the board. He adds and removes from his own app; here the
+// items can be checked off, the finished ones cleared, and files or links
+// dropped anywhere on the box go to his page. Opened, the box splits into
+// what he asked for and what was asked of him.
 export const BlakePane = memo(function BlakePane({ open, onToggle, items, loading, fileCount, sending, onCheck, onOpenItem, onOpenAsk, onClearDone, onDropFiles, onOpenShelf }: {
   open: boolean;
   onToggle: () => void;
@@ -148,11 +140,7 @@ export const BlakePane = memo(function BlakePane({ open, onToggle, items, loadin
   const ordered = [...todo, ...finished];
   const his = ordered.filter(i => i.side !== "K");
   const mine = ordered.filter(i => i.side === "K");
-  const waiting = todo.filter(i => i.side !== "K" && !i.response);
-  const answered = todo.filter(i => i.side === "K" && i.response);
-  // a notice opens the item itself when there is only one, or else his whole list
-  const look = (list: BlakeItem[]) => { if (list.length === 1) onOpenItem(list[0]); else onToggle(); };
-  const pick = useRef<HTMLInputElement | null>(null);
+  const canOpenShelf = fileCount > 0 && !sending;
 
   const listClass = loading ? "pane-body bk-loading" : "pane-body";
   const rows = (list: BlakeItem[], empty: string) => loading ? (
@@ -167,8 +155,9 @@ export const BlakePane = memo(function BlakePane({ open, onToggle, items, loadin
 
   const dropText = sending ? `Sending ${sending.done + 1} of ${sending.total}`
     : fileDrag ? "Drop to send"
-    : <>Drop files<span className="bk-more"> or links here</span></>;
-  const dropClass = "bk-key bk-drop" + (fileDrag ? " is-live" : "") + (sending ? " is-busy" : "");
+    : fileCount > 0 ? `${fileCount} on his shelf`
+    : "Drop files or links here";
+  const dropClass = "bk-drop" + (fileDrag ? " is-live" : "") + (sending ? " is-busy" : canOpenShelf ? " is-link" : "");
 
   return (
     <section
@@ -187,39 +176,13 @@ export const BlakePane = memo(function BlakePane({ open, onToggle, items, loadin
         onDropFiles(files, links);
       }}
     >
-      <header className="pane-head bk-handle">
-        <div className="bk-corner"><h2>Blake</h2></div>
-        <div className="bk-keys">
-          {/* opens the compose window: a title, details, files and links */}
-          <button type="button" className="bk-key bk-ask" onClick={onOpenAsk} aria-label="Ask Blake for something" title="Ask Blake for something">
-            <Icon name="plus" size={12} /><span>Ask</span>
-          </button>
-          <div className="bk-news" role="group" aria-label="From Blake">
-            {!open && waiting.length > 0 && <Notice hot n={waiting.length} what="waiting on you" onPress={() => look(waiting)} />}
-            {!open && answered.length > 0 && <Notice n={answered.length} what="answered" onPress={() => look(answered)} />}
-            {fileCount > 0 && <Notice n={fileCount} what="on his shelf" onPress={onOpenShelf} />}
-            {!open && !loading && !waiting.length && !answered.length && !fileCount && <span className="bk-quiet">Nothing waiting</span>}
-          </div>
-          {/* the slot takes a drop, and a press picks the files instead */}
-          <button
-            type="button"
-            className={dropClass}
-            onClick={() => { if (!sending) pick.current?.click(); }}
-            aria-label={sending || fileDrag ? undefined : "Drop files or links here for Blake, or press to choose files"}
-            aria-live="polite"
-          ><FileGlyph /><span>{dropText}</span></button>
-          <input
-            ref={pick} type="file" multiple hidden
-            onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) onDropFiles(files, []); }}
-          />
+      <header className="pane-head">
+        <h2>Blake</h2>
+        <div className="side">
+          {loading ? null : <span className="fig">{todo.length}</span>}
           {finished.length > 0 && (
-            <button type="button" className="bk-key bk-clear" onClick={onClearDone} aria-label="Clear the finished items" title="Clear the finished items">Clear</button>
+            <button type="button" className="btn btn--bare" onClick={onClearDone} aria-label="Clear the finished items" title="Clear the finished items">Clear</button>
           )}
-          <a
-            className="icon-btn bk-page"
-            href="https://kmvtesting.vercel.app/blake/" target="_blank" rel="noopener noreferrer"
-            aria-label="Blake’s page, opens in a new tab" title="Blake’s page"
-          ><Icon name="out" size={12} /></a>
           <ExpandButton name="Blake" open={open} onToggle={onToggle} />
         </div>
       </header>
@@ -242,8 +205,36 @@ export const BlakePane = memo(function BlakePane({ open, onToggle, items, loadin
           </div>
         </div>
       ) : (
-        <div className={listClass + " bk-pan"}>{rows(ordered, "Nothing on Blake’s list yet.")}</div>
+        <div className={listClass}>{rows(ordered, "Nothing on Blake’s list yet.")}</div>
       )}
+
+      <footer className="pane-foot bk-foot">
+        {/* opens the compose window: a title, details, files and links */}
+        <button type="button" className="btn" onClick={onOpenAsk} aria-label="Ask Blake for something" title="Ask Blake for something">
+          <Icon name="plus" size={12} />
+          <span>Ask{open ? <span className="bk-more"> Blake</span> : null}</span>
+        </button>
+        {/* the drop target doubles as the way into the shelf once something is on it */}
+        <button
+          type="button"
+          className={dropClass}
+          onClick={() => { if (fileCount > 0 && !sending) onOpenShelf(); }}
+          aria-label={sending || fileDrag ? undefined : fileCount > 0 ? `${fileCount} on his shelf, open the shelf` : "Drop files or links here for Blake"}
+          aria-live="polite"
+        >
+          <span>{dropText}</span>
+          {canOpenShelf && !fileDrag ? <Icon name="right" size={12} /> : null}
+        </button>
+        <a
+          className={open ? "btn btn--bare" : "icon-btn"}
+          href="https://kmvtesting.vercel.app/blake/" target="_blank" rel="noopener noreferrer"
+          aria-label="Blake’s page, opens in a new tab"
+          title={open ? undefined : "Blake’s page"}
+        >
+          {open ? <span className="bk-more">Blake’s page</span> : null}
+          <Icon name="out" size={12} />
+        </a>
+      </footer>
     </section>
   );
 });
