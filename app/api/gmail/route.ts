@@ -25,7 +25,9 @@ async function gmailFetch(endpoint: string, token: string) {
   });
 }
 
-async function refreshGmailToken(refreshToken: string) {
+// A new access token. When there is none, `refused` says whether Google turned
+// the sign-in down (it has to be done again) or just did not answer.
+async function renewToken(refreshToken: string): Promise<{ token?: string; refused?: boolean }> {
   try {
     const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
@@ -38,12 +40,16 @@ async function refreshGmailToken(refreshToken: string) {
       }).toString(),
     });
 
-    if (!tokenResponse.ok) return null;
+    if (!tokenResponse.ok) return { refused: tokenResponse.status === 400 || tokenResponse.status === 401 };
     const tokenData = await tokenResponse.json();
-    return tokenData.access_token;
+    return { token: tokenData.access_token };
   } catch {
-    return null;
+    return {};
   }
+}
+
+async function refreshGmailToken(refreshToken: string) {
+  return (await renewToken(refreshToken)).token ?? null;
 }
 
 // Where email links should open. Triad uses the configured account index;
@@ -67,31 +73,39 @@ async function resolveLinkBase(acct: string, token: string) {
   return "https://mail.google.com/mail/u/0/";
 }
 
-async function fetchEmails(token: string, linkBase: string) {
-  const listRes = await gmailFetch(INBOX, token);
+// The inbox as rows. `listed` is the list when the caller already has it.
+async function fetchEmails(token: string, linkBase: string, listed?: Response) {
+  const listRes = listed ?? await gmailFetch(INBOX, token);
   if (!listRes.ok) throw new Error("list_failed");
 
   const listData = await listRes.json();
   const messages = listData.messages || [];
 
-  return Promise.all(
+  const rows = await Promise.all(
     messages.map(async (msg: { id: string; threadId: string }) => {
       const msgRes = await gmailFetch(
         `/users/me/messages/${msg.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`,
         token
       );
+      if (!msgRes.ok) return null; // a message that did not load is left out, never shown as a blank row
       const msgData = await msgRes.json();
       const headers = msgData.payload?.headers || [];
       const get = (name: string) => headers.find((h: any) => h.name === name)?.value || "";
 
       const from = get("From").replace(/<.*>/, "").trim() || get("From");
       const subject = get("Subject") || "(no subject)";
-      const date = new Date(get("Date")).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      // the board turns `at` into its own day; `date` is there for a page still open from before
+      const sent = new Date(get("Date"));
+      const at = isNaN(sent.getTime()) ? "" : sent.toISOString();
+      const date = at && sent.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/Los_Angeles" });
       const link = `${linkBase}#all/${msg.threadId}`;
 
-      return { id: msg.id, from, subject, date, link };
+      return { id: msg.id, from, subject, date, at, link };
     })
   );
+  const loaded = rows.filter(Boolean);
+  if (messages.length && !loaded.length) throw new Error("messages_failed");
+  return loaded;
 }
 
 function setAccessCookie(response: NextResponse, name: string, value: string) {
@@ -109,20 +123,22 @@ function setAccessCookie(response: NextResponse, name: string, value: string) {
 }
 
 async function refreshAndFetch(refreshToken: string, acct: string) {
-  const newToken = await refreshGmailToken(refreshToken);
+  const { token: newToken, refused } = await renewToken(refreshToken);
   if (!newToken) {
-    return NextResponse.json({ connected: false, expired: true, emails: [] });
+    return refused
+      ? NextResponse.json({ connected: false, expired: true, emails: [] })
+      : NextResponse.json({ error: "Google did not answer" }, { status: 502 });
   }
 
-  let emails: any[] = [];
+  let response: NextResponse;
   try {
-    emails = await fetchEmails(newToken, await resolveLinkBase(acct, newToken));
+    const emails = await fetchEmails(newToken, await resolveLinkBase(acct, newToken));
+    response = NextResponse.json({ connected: true, emails });
   } catch (error) {
     console.error("Error fetching emails after token refresh:", error);
-    // Continue anyway - the important thing is that the refreshed token persists.
+    // says so, instead of passing for an empty inbox; the new token is kept either way
+    response = NextResponse.json({ error: "Gmail did not answer" }, { status: 502 });
   }
-
-  const response = NextResponse.json({ connected: true, emails });
   setAccessCookie(response, cookieNames(acct).access, newToken);
   return response;
 }
@@ -236,13 +252,13 @@ export async function GET(request: NextRequest) {
       return refreshAndFetch(refreshToken, acct);
     }
 
-    const emails = await fetchEmails(token!, await resolveLinkBase(acct, token!));
+    const emails = await fetchEmails(token!, await resolveLinkBase(acct, token!), listRes);
     return NextResponse.json({ connected: true, emails });
   } catch {
     // Network/parse error with a token that looked valid. Try a refresh as a
     // last resort before giving up.
     if (refreshToken) return refreshAndFetch(refreshToken, acct);
-    return NextResponse.json({ connected: false, emails: [] });
+    return NextResponse.json({ error: "Gmail did not answer" }, { status: 502 });
   }
 }
 

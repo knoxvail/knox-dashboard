@@ -200,16 +200,26 @@ function MailRead({ source, email }: { source: "gmail" | "zoho"; email: Email })
   );
 }
 
+// What is known about the inbox: nothing yet, that it is open, that nobody is
+// signed in, or that it did not answer.
+export type MailState = "loading" | "in" | "out" | "down";
+
 // Mail on the board: the inbox as a short list. Opened, the list keeps the
 // left and the chosen message is read, and answered, on the right.
-export function MailPane({ open, onToggle, connected, emails, onArchive, onMakeTask }: {
-  open: boolean; onToggle: () => void; connected: boolean; emails: Email[];
+export function MailPane({ open, onToggle, state, emails, onArchive, onMakeTask }: {
+  open: boolean; onToggle: () => void; state: MailState; emails: Email[];
   onArchive: (id: string) => void; onMakeTask: (email: Email) => void;
 }) {
   const [currentId, setCurrentId] = useState<string | null>(null);
   const current = emails.find(e => e.id === currentId) ?? emails[0] ?? null;
 
-  const list = !connected ? (
+  const list = state === "loading" ? (
+    <div className="pane-body" aria-busy="true">
+      {Array.from({ length: 6 }, (_, i) => <div key={i} className="mail-row skeleton" aria-hidden />)}
+    </div>
+  ) : state === "down" ? (
+    <div className="pane-body"><p className="pane-empty">Gmail did not answer. Refresh to try again.</p></div>
+  ) : state === "out" ? (
     <ConnectButton href="/api/gmail/login" label="Connect Gmail" what="Not connected. The work inbox shows here." />
   ) : emails.length === 0 ? (
     <div className="pane-body"><p className="pane-empty">Inbox clear.</p></div>
@@ -233,7 +243,7 @@ export function MailPane({ open, onToggle, connected, emails, onArchive, onMakeT
       <header className="pane-head">
         <h2>Mail</h2>
         <div className="side">
-          {connected ? <span className="fig">{emails.length}</span> : null}
+          {state === "in" ? <span className="fig">{emails.length}</span> : null}
           <ExpandButton name="mail" open={open} onToggle={onToggle} />
         </div>
       </header>
@@ -242,7 +252,7 @@ export function MailPane({ open, onToggle, connected, emails, onArchive, onMakeT
           <div className="mail-list">{list}</div>
           {current
             ? <MailRead key={current.id} source="gmail" email={current} />
-            : <p className="mail-blank">{connected ? "Nothing to read." : "Connect Gmail to read mail here."}</p>}
+            : <p className="mail-blank">{state === "in" ? "Nothing to read." : state === "out" ? "Connect Gmail to read mail here." : ""}</p>}
         </div>
       ) : list}
     </section>
