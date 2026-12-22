@@ -43,16 +43,27 @@
 
 /* The foot: ask him for something, the drop target that is also the way into
    his shelf, and the link to his page. */
-[data-pane="blake"] .bk-foot { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; }
-[data-pane="blake"] .bk-drop { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2xs); min-width: 0; min-height: var(--ctl-h); padding: 0 var(--space-xs); border: 1px dashed var(--color-rule-3); border-radius: 0; background-color: transparent; color: var(--color-muted); font: 500 var(--text-sm)/1.3 var(--font-body); cursor: default; transition: color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
-[data-pane="blake"] .bk-drop > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-[data-pane="blake"] .bk-drop.is-link { color: var(--color-ink-2); cursor: pointer; }
-[data-pane="blake"] .bk-drop.is-link:hover { border-color: var(--color-ink-2); background-color: var(--color-wash); color: var(--color-ink); }
-[data-pane="blake"] .bk-drop.is-link:active { background-color: var(--color-wash-3); }
+[data-pane="blake"] .bk-corner { display: flex; align-items: center; min-width: 0; padding: 0 var(--pad); }
+[data-pane="blake"] .bk-keys { flex: 1; display: flex; align-items: stretch; min-width: 0; }
+[data-pane="blake"] .bk-news { display: flex; align-items: stretch; min-width: 0; }
+[data-pane="blake"] .bk-key { display: flex; flex-shrink: 0; align-items: center; gap: var(--space-xs); padding: 0 var(--pad); border: 0; border-right: 1px solid var(--glass-rim); border-radius: 0; background-color: transparent; color: var(--color-ink-2); font: 500 var(--text-md)/1 var(--font-body); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
+[data-pane="blake"] .bk-key:hover, [data-pane="blake"] .bk-keys > .icon-btn:hover { background-color: var(--color-wash-2); color: var(--color-ink); }
+[data-pane="blake"] .bk-key:active, [data-pane="blake"] .bk-keys > .icon-btn:active { background-color: var(--color-wash-3); }
+[data-pane="blake"] .bk-key:focus-visible, [data-pane="blake"] .bk-keys > .icon-btn:focus-visible { outline-offset: -2px; }
+/* the two marks at the end are keys as well, their middles under the mail's own */
+[data-pane="blake"] .bk-keys > .icon-btn { width: calc(30px + var(--space-xs) * 2); height: auto; border: 0; border-right: 1px solid var(--glass-rim); }
+[data-pane="blake"] .bk-keys > .icon-btn:last-child { border-right: 0; }
+[data-pane="blake"] .bk-notice b { font-weight: 500; font-variant-numeric: lining-nums; color: var(--color-ink); }
+[data-pane="blake"] .bk-notice[data-hot] b { color: var(--color-accent); }
+[data-pane="blake"] .bk-quiet { display: flex; align-items: center; padding: 0 var(--pad); border-right: 1px solid var(--glass-rim); font-size: var(--text-md); color: var(--color-muted); white-space: nowrap; }
+/* the slot takes what is left of the handle; a file over the box lights it up */
+[data-pane="blake"] .bk-drop { flex: 1; min-width: 0; color: var(--color-muted); outline: 1px dashed transparent; outline-offset: -5px; }
+[data-pane="blake"] .bk-drop > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
+[data-pane="blake"] .bk-drop > .bk-glyph { flex-shrink: 0; }
 [data-pane="blake"] .bk-drop.is-busy { color: var(--color-ink-2); cursor: progress; }
-[data-pane="blake"] .bk-drop.is-live { border-color: var(--color-accent); color: var(--color-ink); }
-[data-pane="blake"].is-open .bk-drop { flex: 0 1 28rem; }
-[data-pane="blake"].is-open .bk-foot > a { margin-left: auto; }
+[data-pane="blake"] .bk-drop.is-live { outline-color: var(--color-accent); color: var(--color-ink); }
+/* a window short of room says it in two words */
+@media (max-width: 89.99rem) { [data-pane="blake"] .bk-more { display: none; } }
 
 /* ---- Blake's windows --------------------------------------------------------
    The frame (scrim, box, head, body, foot) is the shared one. Inside, the
@@ -148,10 +159,8 @@
 @media (max-width: 48rem) {
   [data-pane="blake"] .bk-cols { grid-template-columns: minmax(0, 1fr); }
   [data-pane="blake"] .bk-col + .bk-col { border-left: 0; border-top: 1px solid var(--glass-rim); }
-  [data-pane="blake"] .bk-more { display: none; }
-  [data-pane="blake"].is-open .bk-drop { flex: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-pane="blake"] .bk-title, [data-pane="blake"] .bk-drop, .bk-win .bk-chip, .bk-win .bk-pick { transition: none; }
+  [data-pane="blake"] .bk-title, [data-pane="blake"] .bk-key, .bk-win .bk-chip, .bk-win .bk-pick { transition: none; }
 }

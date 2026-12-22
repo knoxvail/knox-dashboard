@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback, useRef, forwardRef, useImperativeHand
 import { CheckIcon, DoneButton, ExpandButton, Icon, PANES, htmlToText, isTextField, readBoardCache, readVault, writeBoardCache } from "./_board/kit";
 import type { ActionItem, BlakeItem, ChecklistItem, Email, Goal, PaneKey, Project, SavedLink, Task, Verse } from "./_board/kit";
 import { DeckClock, DeckDate } from "./_board/clock";
-import { MailPane } from "./_board/mail";
+import { MailPane, type MailState } from "./_board/mail";
 import { MapStage } from "./_board/map";
 import { ActionPlanModal, ClientNoteModal, ProjectModal, serializeLinks } from "./_board/windows";
 import { BlakeAskModal, BlakePane, BlakeReplyModal, BlakeShelfModal, sendFileForBlake, sendLinkForBlake } from "./_board/blake";
@@ -275,16 +275,16 @@ const byOrder = (a: { order?: number | null }, b: { order?: number | null }) => 
 // clients sort by priority rating (5 → 0, highest first), then by manual Order
 const byClient = (a: Task, b: Task) => (b.rating ?? 0) - (a.rating ?? 0) || byOrder(a, b);
 
-// One Today slot (the strip holds up to six, side by side). Finishing an item
-// does not remove it: it crosses out in place and stays clickable so the plan
-// is still readable, and the check toggles back off. Deliberately spare:
-// number, title, and with one or two cards a line saying whether a plan is
-// waiting. The why and the links live inside the plan window.
-function ActionCard({ action, index, onOpen, onToggleDone, onReorder, compact = false }: {
+// One row of Today, which holds up to six. Finishing an item does not remove
+// it: it crosses out in place and stays clickable so the plan is still
+// readable, and the check toggles back off. Deliberately spare: number, title,
+// and a mark when a plan is waiting. The why and the links live inside the
+// plan window.
+function ActionCard({ action, index, onOpen, onToggleDone, onReorder }: {
   action: ActionItem; index: number; onOpen: () => void; onToggleDone: (done: boolean) => void;
-  onReorder?: (draggedId: string, targetId: string, placeBefore: boolean) => void; compact?: boolean;
+  onReorder?: (draggedId: string, targetId: string, placeBefore: boolean) => void;
 }) {
-  const [overSide, setOverSide] = useState<null | "left" | "right">(null); // where a dragged card would land
+  const [overSide, setOverSide] = useState<null | "top" | "bottom">(null); // where a dragged card would land
   const dragging = useRef(false); // tells a drag from a click
   const done = !!action.done;
   return (
@@ -296,7 +296,7 @@ function ActionCard({ action, index, onOpen, onToggleDone, onReorder, compact = 
       onDragStart={(e) => {
         dragging.current = true;
         e.dataTransfer.setData("text/plain", action.id);
-        e.dataTransfer.setData("x-today", ""); // marks a drag that started on the strip
+        e.dataTransfer.setData("x-today", ""); // marks a drag that started in Today
         e.dataTransfer.effectAllowed = "move";
         e.currentTarget.classList.add("is-dragging");
       }}
@@ -306,7 +306,7 @@ function ActionCard({ action, index, onOpen, onToggleDone, onReorder, compact = 
         if (!e.dataTransfer.types.includes("x-today") || dragging.current) return;
         e.preventDefault(); e.stopPropagation();
         const b = e.currentTarget.getBoundingClientRect();
-        setOverSide(e.clientX - b.left < b.width / 2 ? "left" : "right");
+        setOverSide(e.clientY - b.top < b.height / 2 ? "top" : "bottom");
       }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOverSide(null); }}
       onDrop={(e) => {
@@ -315,25 +315,25 @@ function ActionCard({ action, index, onOpen, onToggleDone, onReorder, compact = 
         if (!e.dataTransfer.types.includes("x-today")) return;
         e.preventDefault(); e.stopPropagation();
         const draggedId = e.dataTransfer.getData("text/plain");
-        if (draggedId && draggedId !== action.id) onReorder?.(draggedId, action.id, side !== "right");
+        if (draggedId && draggedId !== action.id) onReorder?.(draggedId, action.id, side !== "bottom");
       }}
       onClick={() => { if (dragging.current) return; onOpen(); }}
       onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(); } }}
     >
-      <div className="top">
-        <span className="n">{done ? "Done" : String(index + 1).padStart(2, "0")}</span>
-        <button
-          type="button"
-          // once finished the check stays visible, so it is plain what
-          // happened and the item can be reopened with one click
-          className={done ? "icon-btn icon-btn--on" : "row-action icon-btn"}
-          aria-label={done ? `Reopen "${action.title}"` : `Finish "${action.title}"`}
-          aria-pressed={done}
-          onClick={(e) => { e.stopPropagation(); onToggleDone(!done); }}
-        ><CheckIcon /></button>
-      </div>
-      <span className="t">{action.title}</span>
-      {!compact && <span className="label plan">{action.plan?.trim() ? "Plan ready" : "No plan yet"}</span>}
+      <span className="n">{String(index + 1).padStart(2, "0")}</span>
+      <span className="t">
+        {action.plan?.trim() ? <span className="note-mark" role="img" aria-label="Has a plan" title="Has a plan" /> : null}
+        {action.title}
+      </span>
+      <button
+        type="button"
+        // once finished the check stays visible, so it is plain what
+        // happened and the item can be reopened with one click
+        className={done ? "icon-btn icon-btn--on" : "row-action icon-btn"}
+        aria-label={done ? `Reopen "${action.title}"` : `Finish "${action.title}"`}
+        aria-pressed={done}
+        onClick={(e) => { e.stopPropagation(); onToggleDone(!done); }}
+      ><CheckIcon /></button>
     </div>
   );
 }
@@ -437,7 +437,7 @@ function Dashboard() {
   const [aphAdding, setAphAdding] = useState(false);
   const [aphDraft, setAphDraft] = useState("");
   const [emails, setEmails] = useState<Email[]>([]);
-  const [gmailConnected, setGmailConnected] = useState(false);
+  const [mailState, setMailState] = useState<MailState>("loading");
   const [sorenEmails, setSorenEmails] = useState<Email[]>([]);
   const [sorenConnected, setSorenConnected] = useState(false);
   const [loading, setLoading] = useState(() => !cached);
@@ -741,9 +741,12 @@ function Dashboard() {
     try {
       const res = await fetch("/api/gmail");
       const data = await res.json();
-      setGmailConnected(data.connected);
+      if (typeof data.connected !== "boolean") throw new Error("mail");
+      setMailState(data.connected ? "in" : "out");
       setEmails(data.emails || []);
-    } catch {}
+    } catch {
+      setMailState(s => (s === "in" ? s : "down")); // what is on screen stays
+    }
   }, []);
 
   const fetchSoren = useCallback(async () => {
@@ -1607,7 +1610,7 @@ function Dashboard() {
     await fetchTasks();
   };
 
-  // Something let go over the queue: a Today card leaves the strip and becomes
+  // Something let go over the queue: a Today card leaves its box and becomes
   // a queue row, a project comes back as one. A row already in the queue
   // stays where it is.
   const dropToQueue = (id: string) => {
@@ -1760,7 +1763,7 @@ function Dashboard() {
           row is its key, with what is playing on it. */}
       <div className="cc-bar">
         <nav className="cc-nav" aria-label="Views">
-          <button type="button" aria-current={openPane === null ? "page" : undefined} aria-keyshortcuts="Alt+0 Escape" onClick={() => setOpenPane(null)} title="The whole board (Alt 0, or Esc)">Board</button>
+          <button type="button" className="home" aria-current={openPane === null ? "page" : undefined} aria-keyshortcuts="Alt+0 Escape" onClick={() => setOpenPane(null)} title="The whole board (Alt 0, or Esc)">Board</button>
           {PANES.filter(p => p.key !== "music").map((p, i) => (
             <button
               key={p.key} type="button"
@@ -1776,29 +1779,22 @@ function Dashboard() {
         <StripPlayer player={player} open={openPane === "music"} onOpen={() => setOpenPane("music")} />
       </div>
 
-      {/* Today: the day's six, numbered, in one strip. Queue rows dragged
-          here join it. */}
-      <section className="cc-today" aria-label="Today">
-        <div className="cc-today-head">
-          <h2>Today</h2>
-          <div className="cc-today-meta">
-            {actions.length > 6 && (
-              <span className="fig" title={`${actions.length} rows are tagged for Today; the board shows six`}>
-                6/{actions.length}
-              </span>
-            )}
-            {actions.length > 0 && (
-              <button
-                type="button"
-                className="btn"
-                onClick={clearToday}
-                title="Finished items leave the board. Nothing is pulled in: Today only shows what is tagged in Notion"
-              >Clear finished</button>
-            )}
-          </div>
-        </div>
-        <div
-          className={todayDrag ? "cc-today-drop is-over" : "cc-today-drop"}
+      <main className="cc-main" id="board">
+        {/* Blake: his keys and notices run across the top, his list drops down
+            the left from them. One box, the shape of a pan and its handle. */}
+        <BlakePane
+          open={openPane === "blake"} onToggle={() => togglePane("blake")}
+          items={blakeItems} loading={loading} fileCount={blakeFileCount} sending={blakeSending}
+          onCheck={toggleBlake} onOpenItem={openBlakeReply} onOpenAsk={() => setBlakeAskOpen(true)}
+          onClearDone={clearBlakeDone} onDropFiles={sendFilesToBlake} onOpenShelf={() => setBlakeShelfOpen(true)}
+        />
+
+        {/* Today: the day's six, numbered, a small box over the queue it is
+            filled from. The whole box takes a dragged queue row, and it stays
+            up beside the open queue. */}
+        <section
+          className={todayDrag ? "pane cc-today is-over" : "pane cc-today"}
+          aria-label="Today"
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes("x-today")) return; // each card handles its own reorder
             e.preventDefault(); e.dataTransfer.dropEffect = "move";
@@ -1813,31 +1809,35 @@ function Dashboard() {
             if (id) moveTaskToToday(id);
           }}
         >
-          {loading ? (
-            <div className="cc-today-cards" aria-hidden>
-              {Array.from({ length: 3 }).map((_, i) => <div key={i} className="today-card skeleton" />)}
+          <header className="pane-head">
+            <h2>Today</h2>
+            <div className="side">
+              {actions.some(a => a.done) && (
+                <button
+                  type="button"
+                  className="btn btn--bare"
+                  onClick={clearToday}
+                  aria-label="Clear finished"
+                  title="Finished items leave the board. Nothing is pulled in: Today only shows what is tagged in Notion"
+                >Clear</button>
+              )}
+              {actions.length > 6
+                ? <span className="fig" title={`${actions.length} rows are tagged for Today; the board shows six`}>6/{actions.length}</span>
+                : actions.length > 0 ? <span className="fig">{actions.length}</span> : null}
             </div>
-          ) : actions.length === 0 ? (
-            <p className="cc-today-empty">Nothing here yet. The morning Cowork run puts three here, and a queue row dragged up joins them.</p>
-          ) : (
-            // one row, however many there are: the cards share the strip evenly
-            <div className="cc-today-cards">
-              {todayShown.map((a, i) => (
-                <ActionCard key={a.id} action={a} index={i} compact={todayShown.length > 2} onOpen={() => setOpenActionId(a.id)} onToggleDone={(d) => toggleActionDone(a.id, d)} onReorder={reorderActions} />
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
-
-      <main className="cc-main" id="board">
-        {/* Blake's list: a little box above the queue */}
-        <BlakePane
-          open={openPane === "blake"} onToggle={() => togglePane("blake")}
-          items={blakeItems} loading={loading} fileCount={blakeFileCount} sending={blakeSending}
-          onCheck={toggleBlake} onOpenItem={openBlakeReply} onOpenAsk={() => setBlakeAskOpen(true)}
-          onClearDone={clearBlakeDone} onDropFiles={sendFilesToBlake} onOpenShelf={() => setBlakeShelfOpen(true)}
-        />
+          </header>
+          <div className="pane-body cc-today-drop">
+            {loading ? (
+              Array.from({ length: 3 }).map((_, i) => <div key={i} className="today-card skeleton" aria-hidden />)
+            ) : actions.length === 0 ? (
+              <p className="pane-empty">Nothing yet. Drag a row here from the queue.</p>
+            ) : (
+              todayShown.map((a, i) => (
+                <ActionCard key={a.id} action={a} index={i} onOpen={() => setOpenActionId(a.id)} onToggleDone={(d) => toggleActionDone(a.id, d)} onReorder={reorderActions} />
+              ))
+            )}
+          </div>
+        </section>
 
         {/* The queue: one list, numbered from the top. Opened, it sits beside
             the projects, and rows are filed either way by dragging. */}
@@ -1935,7 +1935,7 @@ function Dashboard() {
         {/* Mail: the inbox as a short list; opened, it is read and answered here. */}
         <MailPane
           open={openPane === "mail"} onToggle={() => togglePane("mail")}
-          connected={gmailConnected} emails={emails}
+          state={mailState} emails={emails}
           onArchive={archiveEmail} onMakeTask={(e) => makeTaskFromEmail(e, "gmail")}
         />
 
