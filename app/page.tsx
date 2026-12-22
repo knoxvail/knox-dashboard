@@ -1762,13 +1762,13 @@ function Dashboard() {
         </div>
       </header>
 
-      {/* The strip: the whole board or one box opened to fill it, as numbered
-          keys (Alt and the digit), then the player. Opened, the player leaves
-          the strip and fills the board. */}
+      {/* The strip: the whole board or one box opened to fill it, as keys (Alt
+          and a digit works them too). Music is the last, and the rest of the
+          row is its key, with what is playing on it. */}
       <div className="cc-bar">
         <nav className="cc-nav" aria-label="Views">
           <button type="button" aria-current={openPane === null ? "page" : undefined} aria-keyshortcuts="Alt+0 Escape" onClick={() => setOpenPane(null)} title="The whole board (Alt 0, or Esc)">Board</button>
-          {PANES.map((p, i) => (
+          {PANES.filter(p => p.key !== "music").map((p, i) => (
             <button
               key={p.key} type="button"
               aria-current={openPane === p.key ? "page" : undefined}
@@ -1782,7 +1782,7 @@ function Dashboard() {
             </button>
           ))}
         </nav>
-        {openPane !== "music" && <StripPlayer player={player} onOpen={() => togglePane("music")} />}
+        <StripPlayer player={player} open={openPane === "music"} onOpen={() => setOpenPane("music")} />
       </div>
 
       {/* Today: the day's six, numbered, in one strip. Queue rows dragged

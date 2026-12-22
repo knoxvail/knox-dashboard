@@ -17,8 +17,8 @@ const DASHBOARD_HOSTS: [&str; 3] = ["knox-dashboard-pnsj.vercel.app", "localhost
 const TRACKS: &[(&str, &[u8], f64)] = &[
   #[cfg(brown_noise)]
   ("brown", include_bytes!("../sounds/brown-noise.opus"), 120.0),
-  #[cfg(rainforest)]
-  ("rainforest", include_bytes!("../sounds/rainforest.opus"), 11_115_303.0 / 48_000.0),
+  #[cfg(rain)]
+  ("rain", include_bytes!("../sounds/rain.opus"), 180.0),
   #[cfg(meadow)]
   ("meadow", include_bytes!("../sounds/meadow.opus"), 9_554_345.0 / 48_000.0),
 ];

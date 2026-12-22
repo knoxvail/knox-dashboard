@@ -127,16 +127,61 @@ async function refreshAndFetch(refreshToken: string, acct: string) {
   return response;
 }
 
+// One read from Gmail, with a new access token when the old one has run out.
+// Null when there is no way in.
+async function gmailRead(path: string, token: string | undefined, refreshToken: string | undefined) {
+  let t = token || (refreshToken ? await refreshGmailToken(refreshToken) : null);
+  if (!t) return null;
+  let res = await gmailFetch(path, t);
+  if (res.status === 401 && refreshToken) {
+    const fresh = await refreshGmailToken(refreshToken);
+    if (fresh) { t = fresh; res = await gmailFetch(path, fresh); }
+  }
+  return { res, token: t as string };
+}
+
+// The pictures that travel with a message, each a part of its own. Its text
+// places one by the name in "cid:"; one it has no place for is still listed.
+function picturesIn(payload: any) {
+  const found: { id: string; cid: string; name: string }[] = [];
+  const walk = (part: any) => {
+    (part?.parts || []).forEach(walk);
+    const picture = /^image\//i.test(part?.mimeType || "") || /\.(png|jpe?g|gif|webp|bmp)$/i.test(part?.filename || "");
+    if (!picture || !part.body?.attachmentId) return;
+    const cid = part.headers?.find((h: any) => h.name?.toLowerCase() === "content-id")?.value || "";
+    found.push({ id: part.body.attachmentId, cid: cid.trim().replace(/^<|>$/g, ""), name: part.filename || "" });
+  };
+  walk(payload);
+  return found.slice(0, 40);
+}
+
+// What a file is, by its own first bytes. The sender's word for it is not
+// taken, so nothing but a picture can come back from the route below.
+function pictureType(bytes: Buffer) {
+  const head = bytes.toString("latin1", 0, 12);
+  if (head.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
+  if (head.startsWith("\xff\xd8\xff")) return "image/jpeg";
+  if (/^GIF8[79]a/.test(head)) return "image/gif";
+  if (head.startsWith("RIFF") && head.endsWith("WEBP")) return "image/webp";
+  if (head.startsWith("BM")) return "image/bmp";
+  return null;
+}
+
+async function gmailPicture(messageId: string, pictureId: string, token: string | undefined, refreshToken: string | undefined) {
+  const got = await gmailRead(`/users/me/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(pictureId)}`, token, refreshToken);
+  if (!got) return NextResponse.json({ error: "not_connected" }, { status: 401 });
+  if (!got.res.ok) return NextResponse.json({ error: "fetch_failed" }, { status: got.res.status });
+  const bytes = Buffer.from((await got.res.json()).data || "", "base64url");
+  const type = pictureType(bytes);
+  if (!type) return NextResponse.json({ error: "not_a_picture" }, { status: 415 });
+  return new NextResponse(new Uint8Array(bytes), { headers: { "Content-Type": type, "X-Content-Type-Options": "nosniff" } });
+}
+
 // Fetch one message's full body (html + text) for the in-dashboard reader.
 async function gmailContent(id: string, token: string | undefined, refreshToken: string | undefined, acct: string) {
-  let t: string | undefined = token;
-  if (!t && refreshToken) t = (await refreshGmailToken(refreshToken)) || undefined;
-  if (!t) return NextResponse.json({ error: "not_connected" }, { status: 401 });
-  let res = await gmailFetch(`/users/me/messages/${id}?format=full`, t);
-  if (res.status === 401 && refreshToken) {
-    const nt = await refreshGmailToken(refreshToken);
-    if (nt) { t = nt; res = await gmailFetch(`/users/me/messages/${id}?format=full`, nt); }
-  }
+  const got = await gmailRead(`/users/me/messages/${encodeURIComponent(id)}?format=full`, token, refreshToken);
+  if (!got) return NextResponse.json({ error: "not_connected" }, { status: 401 });
+  const { res, token: t } = got;
   if (!res.ok) return NextResponse.json({ error: "fetch_failed" }, { status: res.status });
   const data = await res.json();
   const payload = data.payload || {};
@@ -149,11 +194,15 @@ async function gmailContent(id: string, token: string | undefined, refreshToken:
   const dec = (d: string | null) => { try { return d ? Buffer.from(d, "base64url").toString("utf-8") : ""; } catch { return ""; } };
   const headers = payload.headers || [];
   const get = (n: string) => headers.find((h: any) => h.name === n)?.value || "";
-  return NextResponse.json({
+  const response = NextResponse.json({
     from: get("From"), subject: get("Subject"), date: get("Date"),
     html: dec(find(payload, "text/html")), text: dec(find(payload, "text/plain")),
-    link: `${await resolveLinkBase(acct, t as string)}#all/${data.threadId}`,
+    pictures: picturesIn(payload),
+    link: `${await resolveLinkBase(acct, t)}#all/${data.threadId}`,
   });
+  // a new token is kept, so the pictures that are asked for next do not each get one
+  if (t !== token) setAccessCookie(response, cookieNames(acct).access, t);
+  return response;
 }
 
 export async function GET(request: NextRequest) {
@@ -162,8 +211,10 @@ export async function GET(request: NextRequest) {
   const token = request.cookies.get(names.access)?.value;
   const refreshToken = request.cookies.get(names.refresh)?.value;
 
-  // read a single message's body for the in-dashboard reader
+  // read a single message's body for the in-dashboard reader, or one picture in it
   const contentId = request.nextUrl.searchParams.get("content");
+  const pictureId = request.nextUrl.searchParams.get("picture");
+  if (contentId && pictureId) return gmailPicture(contentId, pictureId, token, refreshToken);
   if (contentId) return gmailContent(contentId, token, refreshToken, acct);
 
   // No credentials at all -> genuinely disconnected.

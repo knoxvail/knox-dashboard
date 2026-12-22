@@ -194,10 +194,10 @@ with an identifier of its own (`--config` takes a JSON file with the change).
 
 ## Sound
 
-The deck has keys for a background sound, Noise, Rainforest and Meadow, and one
+The deck has keys for a background sound, Noise, Rain and Meadow, and one
 for the key clicks, Clicks. The code is `app/_board/sound.tsx`.
 
-- **Noise, Rainforest, Meadow.** One plays at a time. Pressing another crosses
+- **Noise, Rain, Meadow.** One plays at a time. Pressing another crosses
   over to it, and pressing the one that is down turns the sound off. The brown
   noise starts by itself each time the app opens, whatever was on or off when it
   closed. Another choice holds for as long as the window is open, through a
@@ -219,7 +219,7 @@ key, and without the click file the page makes its own click.
 | File | What it is |
 | --- | --- |
 | `brown-noise.opus` | 2:00 of brown noise |
-| `rainforest.opus` | 3:52 of rain and birds |
+| `rain.opus` | 3:00 of rain, with some far-off thunder |
 | `meadow.opus` | 3:19 of cows and birdsong |
 | `key-click.wav` | the key click |
 
@@ -265,17 +265,17 @@ The first takes two minutes from 20 minutes in, crossfades its tail into its
 head so it loops with no seam, and brings it down 11 dB to about -24 LUFS (the
 recording is -13).
 
-**Rainforest and meadow.** Both hour-long recordings are one short piece on
+**Rain and meadow.** Both hour-long recordings are one short piece on
 repeat, so each loop is exactly one pass of it and nothing is left out. The
 numbers, in samples at 48 kHz after the seek:
 
 | | Seek | Pass starts | Pass length | Threshold | Ratio | Gain |
 | --- | --- | --- | --- | --- | --- | --- |
-| Rainforest | 310 s | 267303 | 11115303 | -36 dB | 4 | 12 dB |
+| Rain | 60 s | 3072000 | 8640000 | 0 dB | 1 | -10.3 dB |
 | Meadow | 302 s | 254345 | 9554345 | -42 dB | 3 | 18 dB |
 
 ```powershell
-$mp3 = 'rainforest.mp3'; $name = 'rainforest'; $seek = 310; $a = 267303; $p = 11115303; $th = -36; $ra = 4; $g = 12
+$mp3 = 'rain.mp3'; $name = 'rain'; $seek = 60; $a = 3072000; $p = 8640000; $th = 0; $ra = 1; $g = -10.3
 ```
 
 ```powershell
@@ -286,17 +286,22 @@ ffmpeg -ss $seek -t ([int](($a + $p) / 48000) + 3) -i $mp3 -filter_complex "[0:a
 ffmpeg -f f32le -ar 48000 -ac 2 -i loop.f32 -filter_complex "[0:a]asplit=3[x][y][z];[x]atrim=start_sample=$($p - 24000),asetpts=PTS-STARTPTS[t];[z]atrim=end_sample=24000,asetpts=PTS-STARTPTS[h];[t][y][h]concat=n=3:v=0:a=1[out]" -map "[out]" -c:a libopus -b:a 96k -vbr constrained -map_metadata -1 "src-tauri\sounds\$name.opus"
 ```
 
-The first softens only what is above 2.5 kHz, where the loudest bird calls are,
-cuts the pass out, and blends 50 ms across the join. The second adds the
+The first softens only what is above 2.5 kHz, where the meadow's loudest bird
+calls are (a ratio of 1 leaves the rain as it is), cuts the pass out, and blends 50 ms across the join. The second adds the
 wrap-around and encodes.
 
 **How loud each one plays.** All three files read about -24 LUFS, but that meter
 is made for speech and music. Most of the brown noise sits so low that the ear
 hears it as far softer than rain or birdsong at the same reading. A model of how
-loud a sound seems (Zwicker's) puts the rainforest about 17 dB and the meadow
-about 16 dB above the noise, so `SOUNDS` in `app/_board/sound.tsx` plays them at
-0.14 and 0.155. That was worked out, not judged by ear. To change one, edit its
-`level` there and deploy the site; the app does not need a rebuild.
+loud a sound seems (Zwicker's) puts the rain about 19 dB and the meadow about
+16 dB above the noise, so `SOUNDS` in `app/_board/sound.tsx` plays them at
+0.11 and 0.155. That was worked out, not judged by ear.
+
+By ear that was still too loud to work to. So each sound has a volume on the
+slider beside the keys, and those two start at 45%, 8 dB under that match. The
+noise starts at 70%, which is its match. All the way up is 6 dB over it. The
+page remembers where each slider was left. To change where one starts, edit its
+`at` there and deploy the site; the app does not need a rebuild.
 
 ## What is set up
 

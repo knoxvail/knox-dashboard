@@ -7,7 +7,7 @@ use std::path::Path;
 // and with no recorded click the page plays the click it makes itself.
 const SOUNDS: [(&str, &str); 4] = [
   ("brown_noise", "sounds/brown-noise.opus"),
-  ("rainforest", "sounds/rainforest.opus"),
+  ("rain", "sounds/rain.opus"),
   ("meadow", "sounds/meadow.opus"),
   ("key_click", "sounds/key-click.wav"),
 ];
