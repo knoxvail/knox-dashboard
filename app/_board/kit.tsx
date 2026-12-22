@@ -5,11 +5,12 @@
 
 export type Task = { id: string; title: string; order?: number | null; notes?: string; rating?: number | null };
 export type ChecklistItem = { id: string; text: string; checked: boolean }; // id = Notion BLOCK id
-export type Project = { id: string; title: string; items: ChecklistItem[]; priority?: boolean; order?: number | null; notes?: string; links?: string }; // id = Notion PAGE id
+// under: the goal Knox put it under, "none", or nothing while the map is guessing
+export type Project = { id: string; title: string; items: ChecklistItem[]; priority?: boolean; order?: number | null; notes?: string; links?: string; under?: string }; // id = Notion PAGE id
 export type SavedLink = { label: string; url: string };
 // An action item written by the Cowork routine: a headline, a one-line why, and
 // a full plan (its Notion page body) rendered in the same notes format.
-export type ActionItem = { id: string; title: string; notes?: string; plan?: string; links?: string; scratch?: string; order?: number | null; done?: boolean; status?: string };
+export type ActionItem = { id: string; title: string; notes?: string; plan?: string; links?: string; scratch?: string; order?: number | null; done?: boolean; status?: string; under?: string };
 // A big goal (Notion row, Type = "Goal"). Notes is the morning routine's word on
 // how it is going; `finish` is what done means, and only Knox writes that. No
 // goal carries a score: nobody else can say how far along it is.

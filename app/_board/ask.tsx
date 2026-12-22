@@ -26,7 +26,7 @@ export function buildBoardDigest(args: {
     lines.push("PROJECTS:");
     args.longTerm.slice(0, 10).forEach(p => {
       const done = p.items.filter(i => i.checked).length;
-      lines.push(`- ${t(p.title, 70)}${p.items.length ? ` (${done}/${p.items.length} checked)` : ""}`);
+      lines.push(`- ${t(p.title, 70)}${p.under && p.under !== "none" ? `, under ${t(p.under, 60)}` : ""}${p.items.length ? ` (${done}/${p.items.length} checked)` : ""}`);
     });
   }
   if (args.clients.length) lines.push("CLIENTS: " + args.clients.slice(0, 10).map(c => t(c.title, 50)).join("; "));

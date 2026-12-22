@@ -5,6 +5,11 @@ export const revalidate = 0;
 
 // Notion takes at most 2,000 characters in one piece of text, so longer text is
 // sent in pieces (never split inside an emoji). The reads below join them again.
+const textOf = (prop: any): string => (prop?.rich_text || []).map((t: any) => t.plain_text).join("");
+// Where Knox has put a row himself: the line of its Scratch that reads
+// "Goal: its name", or "Goal: none". Whatever else he wrote there is left alone.
+const GOAL_LINE = /^goal:[ \t]*(.*\S)[ \t]*$/i;
+const placedUnder = (scratch: string) => scratch.split("\n").map(line => GOAL_LINE.exec(line)?.[1]).find(Boolean) || "";
 const inPieces = (text: string) =>
   (text.match(/[\s\S]{1,2000}(?![\uDC00-\uDFFF])/g) || []).map((content) => ({ type: "text", text: { content } }));
 
@@ -120,13 +125,13 @@ export async function GET() {
     } while (startCursor);
     const data = { results: allResults };
 
-    const shortTerm: { id: string; title: string; priority: boolean; order: number | null; notes: string; links: string }[] = [];
-    const longTerm: { id: string; title: string; priority: boolean; order: number | null; notes: string; links: string }[] = [];
+    const shortTerm: { id: string; title: string; priority: boolean; order: number | null; notes: string; links: string; under: string }[] = [];
+    const longTerm: { id: string; title: string; priority: boolean; order: number | null; notes: string; links: string; under: string }[] = [];
     const clients: { id: string; title: string; order: number | null; notes: string; rating: number | null }[] = [];
     // today's action items, written by the Cowork routine (Type = "Action").
     // `status` is carried so a finished item can be un-finished back to where it
     // was, and `done` is what makes it render crossed off instead of disappearing.
-    const actionPages: { id: string; title: string; order: number | null; notes: string; links: string; scratch: string; status: string; done: boolean }[] = [];
+    const actionPages: { id: string; title: string; order: number | null; notes: string; links: string; scratch: string; status: string; done: boolean; under: string }[] = [];
     // big goals (Type = "Goal"): Notes is the morning routine's word on how each
     // is going, and Scratch is Knox's own line for what finished means
     const goals: { id: string; title: string; order: number | null; notes: string; finish: string }[] = [];
@@ -177,12 +182,12 @@ export async function GET() {
         const actionStatus =
           (Object.values(page.properties).find((p: any) => p.type === "status") as any)?.status?.name || "";
         // scratch = Knox's own notes on the item; Notes stays the routine's why-line
-        const scratch = ((page.properties as any)["Scratch"]?.rich_text || []).map((t: any) => t.plain_text).join("");
-        actionPages.push({ id: page.id, title, order, notes, links, scratch, status: actionStatus, done: actionStatus === "Complete" });
+        const scratch = textOf((page.properties as any)["Scratch"]);
+        actionPages.push({ id: page.id, title, order, notes, links, scratch, status: actionStatus, done: actionStatus === "Complete", under: placedUnder(scratch) });
         return;
       }
       if (typeProp?.select?.name === "Goal") {
-        const finish = ((page.properties as any)["Scratch"]?.rich_text || []).map((t: any) => t.plain_text).join("");
+        const finish = textOf((page.properties as any)["Scratch"]);
         goals.push({ id: page.id, title, order, notes, finish });
         return;
       }
@@ -195,8 +200,9 @@ export async function GET() {
       const status = statusProp?.status?.name || "";
       const priority = !!(page.properties as any)["Priority"]?.checkbox;
 
-      if (status === "Short Term") shortTerm.push({ id: page.id, title, priority, order, notes, links });
-      else if (status === "Long Term") longTerm.push({ id: page.id, title, priority, order, notes, links });
+      const under = placedUnder(textOf((page.properties as any)["Scratch"]));
+      if (status === "Short Term") shortTerm.push({ id: page.id, title, priority, order, notes, links, under });
+      else if (status === "Long Term") longTerm.push({ id: page.id, title, priority, order, notes, links, under });
     });
 
     // enrich Short Term and Long Term with their checklists (child to_do blocks)
@@ -668,6 +674,24 @@ export async function POST(request: Request) {
         method: "PATCH",
         headers: { Authorization: `Bearer ${token}`, "Notion-Version": "2022-06-28", "Content-Type": "application/json" },
         body: JSON.stringify({ properties: { Scratch: { rich_text: inPieces(body.scratch) } } }),
+      });
+      if (!notionRes.ok) return NextResponse.json({ error: await notionRes.json() }, { status: notionRes.status });
+      return NextResponse.json({ success: true });
+    }
+
+    // Put a project under a goal by hand, under none, or (an empty name) back to
+    // the map's guess. Only that one line of its Scratch changes.
+    if (action === "placeUnder") {
+      if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
+      if (typeof body.goal !== "string") return NextResponse.json({ error: "Invalid goal" }, { status: 400 });
+      const H = { Authorization: `Bearer ${token}`, "Notion-Version": "2022-06-28", "Content-Type": "application/json" };
+      const was = await fetch(`https://api.notion.com/v1/pages/${id}`, { headers: H, cache: "no-store" });
+      if (!was.ok) return NextResponse.json({ error: await was.json() }, { status: was.status });
+      const rest = textOf((await was.json()).properties?.Scratch).split("\n").filter(line => !GOAL_LINE.test(line)).join("\n").trim();
+      const goal = body.goal.trim().replace(/\s+/g, " ");
+      const scratch = [goal && `Goal: ${goal}`, rest].filter(Boolean).join("\n");
+      const notionRes = await fetch(`https://api.notion.com/v1/pages/${id}`, {
+        method: "PATCH", headers: H, body: JSON.stringify({ properties: { Scratch: { rich_text: inPieces(scratch) } } }),
       });
       if (!notionRes.ok) return NextResponse.json({ error: await notionRes.json() }, { status: notionRes.status });
       return NextResponse.json({ success: true });

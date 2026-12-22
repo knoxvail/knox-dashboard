@@ -299,7 +299,7 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .pane-head .fig { margin-right: var(--space-xs); font-family: var(--font-display); font-size: var(--text-lg); line-height: 1; color: var(--color-muted); }
 .pane-body { flex: 1; display: flex; flex-direction: column; gap: var(--stack); min-height: 0; overflow-y: auto; padding: calc(var(--pad) - var(--space-xs)); }
 .pane-body > * { flex-shrink: 0; }
-.pane.is-over, .queue-col.is-over, .pane[data-take] { outline: 1px dashed var(--color-accent); outline-offset: -3px; background-color: var(--color-accent-wash); }
+.pane.is-over, .queue-col.is-over, .index-goal.is-over, .pane[data-take] { outline: 1px dashed var(--color-accent); outline-offset: -3px; background-color: var(--color-accent-wash); }
 .pane-foot { flex-shrink: 0; padding: var(--space-xs) calc(var(--pad) - var(--space-xs)); border-top: 1px solid var(--glass-rim); }
 .pane-empty { margin: 0; padding: var(--space-xs); color: var(--color-muted); font-size: var(--text-md); max-width: none; }
 .pane-connect { align-items: flex-start; justify-content: center; gap: var(--space-sm); padding: var(--pad); }
@@ -409,6 +409,11 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .stage-card .steps li.is-done { color: var(--color-muted); text-decoration: line-through; }
 .stage-card .steps li.more { color: var(--color-muted); }
 .stage-card .acts { display: flex; flex-wrap: wrap; gap: var(--space-xs); padding-top: var(--space-2xs); }
+/* the goal a project is under, as keys: the one it was put under is pressed in,
+   the one the map only guessed is dashed, like its line */
+.stage-card .under { display: grid; gap: var(--space-2xs); }
+.stage-card .under .acts { padding: 0; }
+.stage-card .btn[data-guess] { border-style: dashed; border-color: var(--color-muted); }
 .done-when { display: grid; gap: var(--space-2xs); }
 .done-when .field { width: 100%; resize: none; field-sizing: content; min-height: calc(2lh + var(--space-xs) * 2 + 2px); max-height: 8lh; }
 /* the open map's index: each goal in a box with his line for it, then the projects under it */
@@ -418,7 +423,7 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 button.index-head { cursor: pointer; }
 button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoration: underline; text-decoration-color: var(--color-accent); text-underline-offset: 0.25em; }
 .index-head .fig { font-family: var(--font-display); font-size: var(--text-lg); line-height: 1; color: var(--color-ink-2); }
-.index-head .t, .index-row .t { min-width: 0; overflow-wrap: anywhere; }
+.index-head .t, .index-row .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .index-goal > .note { margin: 0 0 var(--space-2xs); max-width: none; font-size: var(--text-sm); line-height: 1.45; color: var(--color-muted); overflow-wrap: anywhere; }
 .index-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); width: 100%; min-height: 36px; padding: var(--space-2xs) var(--space-xs); border: 0; background: none; color: var(--color-ink-2); font: 400 var(--text-md)/1.35 var(--font-body); text-align: left; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
 .index-row:hover { background: var(--color-wash-2); color: var(--color-ink); }

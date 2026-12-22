@@ -876,6 +876,30 @@ function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goals, toast, pushUndo]);
 
+  // A project put under a goal by hand (null is under none). It is kept with the
+  // row, so the map has his word for it and stops guessing.
+  const placing = useRef<Promise<boolean>>(Promise.resolve(true)); // one save at a time, so the last goal pressed is the one kept
+  const placeProject = useCallback(async (id: string, goalId: string | null) => {
+    const p = longTerm.find(x => x.id === id);
+    const goal = goalId ? goals.find(g => g.id === goalId)?.title.trim() : "none";
+    if (!p || !goal || id.startsWith("temp-") || (p.under || "") === goal) return;
+    const prev = p.under || "";
+    // from: only a row still showing that is changed, so a late failure leaves a newer choice alone
+    const show = (under: string, from?: string) =>
+      setLongTerm(cur => cur.map(x => (x.id === id && (from === undefined || (x.under || "") === from) ? { ...x, under } : x)));
+    const put = (under: string) => {
+      show(under);
+      placing.current = placing.current.then(() => fetch("/api/notion", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "placeUnder", id, goal: under }),
+      })).then(res => res.ok, () => false);
+      return placing.current;
+    };
+    if (!(await put(goal))) { show(prev, goal); toast("Couldn’t save where that project goes. It is back where it was"); return; }
+    pushUndo(`put “${undoClip(p.title)}” under ${goalId ? `“${undoClip(goal)}”` : "no goal"}`, async () => { if (!(await put(prev))) { show(goal, prev); throw new Error(); } });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [longTerm, goals, toast, pushUndo]);
+
   // The + on an email row: the subject becomes a Short Term task, the email BODY
   // lands in the task's notes (so opening the task shows the whole message), and
   // a link back to the thread rides along. The email itself stays put (✓
@@ -1971,7 +1995,7 @@ function Dashboard() {
           goals={goals} projects={longTerm} actions={actions}
           loading={loading} vault={vault}
           onOpenProject={handleOpenProject} onOpenAction={handleOpenAction}
-          onSaveFinish={saveGoalFinish} onAddProject={addProject}
+          onSaveFinish={saveGoalFinish} onPlace={placeProject} onAddProject={addProject}
           onFile={mergeInto} onStore={(id) => moveTask(id, "Long Term")}
           onToQueue={(id) => moveTask(id, "Short Term")} onExtract={extractChecklistItem}
         />
