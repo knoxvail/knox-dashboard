@@ -2,7 +2,6 @@
  * nav: a deck, the date at its left, the clock in the middle, the quiet keys at its right, then one strip with the views as keys beside the player · signature: the map as the one open box on the board, goals as rings and projects as small nodes, with every box able to open and fill the board · states: loading, empty, disconnected, full
  * axes: dark/didone-with-geometric/warm · posture: committed · rim: night, with station and a derived daylight set on the theme button · faces: Bodoni Moda figures, Lexend Giga capitals for titles, Jost for reading, picked by the owner from a specimen · material: one slab ruled into square boxes, smoked in a browser and frosted by the window in the desktop app, at the owner's word · analog: the views as hardware keys with the one showing pressed in, the track as a dial with a needle at now, levels drawn as ticks, all of it still · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S5 R4 V3 · weakest: V, the owner asked for the plainest build first, so nothing here moves and nothing decorates */
-/* Hallmark · waive 23 · .meter > i is a bar 4 to 12px tall inside a box · the accent fills only levels and the needle in the track, never a field */
 /* Hallmark · answered F4 · the pressed view key is a state, not an action, and the deck's two keys are outlined, so each window keeps one filled action */
 /* Hallmark · dropped onMouseEnter, onMouseLeave · hover colours that scripts used to paint now come from CSS, the handlers that do work are kept */
 @import "./tokens.css";
@@ -160,8 +159,11 @@ textarea.field { padding: var(--space-xs); line-height: 1.45; }
 button.link { padding: 0; border: 0; background: none; font: inherit; text-align: left; }
 
 /* The console: one slab, ruled into boxes. Every box but the map lays a smoked
-   fill over the ground. */
-.cc { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; color: var(--color-ink); background-color: var(--color-paper); }
+   fill over the ground. The bar and the boxes under it take their widths from
+   the same measures, so a line in the one runs straight on down the other:
+   --side is Blake and the queue, --mail the mail, --cell the box around the
+   titles of Today and the map. */
+.cc { --bar-h: 4rem; --level: 11rem; --tab: min(100vw / 14, 12rem); --side: max(clamp(20rem, 28vw, 26rem), var(--tab) * 3); --mail: calc(var(--bar-h) * 3 + var(--level)); --cell: max(var(--tab) * 2, var(--pad) + 10.75rem); display: flex; flex-direction: column; height: 100dvh; overflow: hidden; color: var(--color-ink); background-color: var(--color-paper); }
 :root[data-shell="desktop"] .cc { background-color: color-mix(in oklab, var(--color-paper) var(--shell-slab), transparent); }
 .cc > * { flex-shrink: 0; }
 .cc-deck, .cc-bar, .cc-foot, .pane { background-color: var(--glass-1); }
@@ -200,14 +202,14 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 }
 
 /* The strip under the deck: a key for each page, the one showing pressed in.
-   Board is home, so it is twice as wide as the rest and set larger. The names
-   start at the left and stand on one line. The six take half the row; Music is
-   the last of them, and its key runs on to the end of it. */
-.cc-bar { --bar-h: 4rem; --tab: calc(100cqi / 14); container-type: inline-size; display: flex; align-items: stretch; min-height: var(--bar-h); border-bottom: 1px solid var(--rim-section); }
+   Board is home, so it is the widest and set larger: it and Queue end where the
+   column under them ends. The names start at the left and stand on one line.
+   Music is the last of the six, and its key runs on to the end of the row. */
+.cc-bar { container-type: inline-size; display: flex; align-items: stretch; min-height: var(--bar-h); border-bottom: 1px solid var(--rim-section); }
 .cc-nav { display: flex; flex-shrink: 0; min-width: 0; border-right: 1px solid var(--glass-rim); }
 /* 0.1525em is how far this face's own box runs on below its baseline */
 .cc-nav button, .strip .name { display: flex; flex-shrink: 0; align-items: flex-end; justify-content: flex-start; width: var(--tab); min-width: max-content; min-height: var(--bar-h); padding: 0 var(--space-xs) calc(var(--bar-h) / 3 - 0.1525em) var(--pad); color: var(--color-ink-2); font: 500 var(--text-md)/1 var(--font-body); white-space: nowrap; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
-.cc-nav .home { width: calc(var(--tab) * 2); font-size: 1.625rem; }
+.cc-nav .home { width: calc(var(--side) - var(--tab)); font-size: 1.625rem; }
 .cc-nav button { border: 0; border-right: 1px solid var(--glass-rim); background: none; cursor: pointer; }
 .cc-nav button:last-child { border-right: 0; }
 .cc-nav button:hover { background: var(--color-wash-2); color: var(--color-ink); }
@@ -218,7 +220,7 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
   .cc-nav button, .strip .name { font-size: var(--text-lg); }
   .cc-nav .home { font-size: 2rem; }
 }
-@media (max-height: 50rem) { .cc-bar { --bar-h: 3.5rem; } }
+@media (max-height: 50rem) { .cc { --bar-h: 3.5rem; } }
 
 /* The Music key and the player, in boxes as tall as the row, like the tabs: the
    key with its name, the cover and what is on, the place in the track as a line
@@ -242,7 +244,7 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .strip > .fader--line::-moz-range-track { background: none; }
 .strip .ctl { display: flex; }
 .strip .ctl button { width: var(--bar-h); }
-.strip > .level { gap: var(--space-sm); width: 11rem; padding: 0 var(--space-md); border-left: 1px solid var(--glass-rim); }
+.strip > .level { gap: var(--space-sm); width: var(--level); padding: 0 var(--space-md); border-left: 1px solid var(--glass-rim); }
 .strip > .level .fader { flex: 1; }
 .strip--off { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-sm); padding-right: var(--pad); }
 .strip--off .what { align-self: stretch; margin-right: auto; }
@@ -272,8 +274,9 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
    in them: his is only as tall as it needs, the queue takes the rest, and when
    both are full they get half each. Today runs across the top beside them, only
    as tall as it needs; the map and the mail start under it and go all the way
-   down. Any box opens to fill the board; the rest step aside until it is put back. */
-.cc-main { flex: 1 1 0; display: grid; min-height: 0; grid-template-columns: 26rem minmax(0, 1fr) minmax(16rem, 21rem); grid-template-rows: auto minmax(0, 1fr); }
+   down, the mail as wide as the player's keys above it. Any box opens to fill
+   the board; the rest step aside until it is put back. */
+.cc-main { flex: 1 1 0; display: grid; min-height: 0; grid-template-columns: var(--side) minmax(0, 1fr) var(--mail); grid-template-rows: auto minmax(0, 1fr); }
 .cc-side { grid-column: 1; grid-row: 1 / -1; display: grid; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: fit-content(100%) auto; border-right: 1px solid var(--rim-section); }
 .cc-side > [data-pane="queue"] { border-top: 1px solid var(--rim-section); }
 .cc-main > .cc-today { grid-column: 2 / -1; grid-row: 1; border-bottom: 1px solid var(--rim-section); }
@@ -285,7 +288,7 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .cc[data-open] .cc-main > .is-open, .cc[data-open] .cc-side > .is-open { grid-column: 1 / -1; grid-row: 1 / -1; border: 0; }
 /* Today stays up over the open queue, so a row can still be dragged into it */
 .cc[data-open="queue"] .cc-main { grid-template-rows: auto minmax(0, 1fr); }
-.cc[data-open="queue"] .cc-main > .cc-today { --pad: var(--space-lg); display: flex; grid-column: 1 / -1; grid-row: 1; border-top: 0; }
+.cc[data-open="queue"] .cc-main > .cc-today { --pad: var(--space-lg); --cell: calc(var(--side) - var(--tab)); display: flex; grid-column: 1 / -1; grid-row: 1; border-top: 0; }
 .cc[data-open="queue"] .cc-side > .is-open { grid-row: 2; }
 
 .pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
@@ -351,10 +354,12 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 /* On a wide board it is a strip: the title, then the items three across, and a
    second row from the fourth on, so a long title has room. The cells are ruled
    apart like the tabs above them; the outer lines run off the edge of the strip.
-   One row of single lines, or nothing yet, ends level with Blake's head. */
+   One row of single lines, or nothing yet, ends level with Blake's head. The
+   title has a cell two tabs wide, and so has the map's title under it, so one
+   line comes down past both from between the tabs. */
 @media (width > 75rem) and (height > 40rem) {
   .cc-main > .cc-today { --row: calc(var(--pane-head-h) - 1px); flex-direction: row; }
-  .cc-today > .pane-head { align-items: flex-start; min-width: calc(var(--pad) + 10.75rem); min-height: var(--row); border-right: 1px solid var(--glass-rim); border-bottom: 0; }
+  .cc-today > .pane-head { flex: 0 0 var(--cell); align-items: flex-start; min-height: var(--row); border-right: 1px solid var(--glass-rim); border-bottom: 0; }
   .cc-today > .pane-head > * { display: flex; align-items: center; min-height: var(--row); }
   .cc-today-drop { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 0; margin: 0 -1px -1px 0; padding: 0; overflow: hidden; }
   .cc-today-drop > .pane-empty { grid-column: 1 / -1; line-height: var(--row); padding: 0 var(--pad); }
@@ -365,6 +370,11 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
   .today-card .n { padding-top: calc((var(--row) - 1.35em) / 2 + 0.05rem); }
   .today-card .t { margin-block: calc((var(--row) - 1.35em) / 2); }
   .today-card > button { margin-top: calc((var(--row) - 30px) / 2); }
+  .cc:not([data-open]) .stage-head { gap: 0; padding: 0; }
+  .cc:not([data-open]) .stage-head h2 { display: flex; align-items: center; align-self: stretch; flex-shrink: 0; width: var(--cell); padding: 0 var(--pad); border-right: 1px solid var(--glass-rim); }
+  .cc:not([data-open]) .stage-head .count { padding: 0 var(--pad); }
+  /* with the room for it, the third item stands over the mail */
+  @media (min-width: 106rem) { .cc:not([data-open]) .cc-today-drop { grid-template-columns: repeat(2, minmax(0, 1fr)) var(--mail); } }
 }
 
 /* With a mouse a row's keys wait out of the way, so its text has the full
@@ -399,7 +409,9 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .stage-card .steps li.is-done { color: var(--color-muted); text-decoration: line-through; }
 .stage-card .steps li.more { color: var(--color-muted); }
 .stage-card .acts { display: flex; flex-wrap: wrap; gap: var(--space-xs); padding-top: var(--space-2xs); }
-/* the open map's index: each goal in a box with its level, then the projects under it */
+.done-when { display: grid; gap: var(--space-2xs); }
+.done-when .field { width: 100%; resize: none; field-sizing: content; min-height: calc(2lh + var(--space-xs) * 2 + 2px); max-height: 8lh; }
+/* the open map's index: each goal in a box with his line for it, then the projects under it */
 .stage-index { flex: 0 0 auto; display: flex; flex-direction: column; width: min(24rem, 34%); min-height: 0; border-left: 1px solid var(--glass-rim); background-color: var(--glass-1); }
 .index-goal { display: flex; flex-direction: column; gap: var(--space-2xs); padding: var(--space-2xs) var(--space-xs) var(--space-xs); border: 1px solid var(--rim-item); background-color: var(--fill-item); transition: border-color var(--dur-micro) var(--ease-out); }
 .index-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); width: 100%; min-height: 36px; padding: 0; border: 0; background: none; color: var(--color-ink); font: 500 var(--text-md)/1.3 var(--font-body); text-align: left; }
@@ -407,18 +419,9 @@ button.index-head { cursor: pointer; }
 button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoration: underline; text-decoration-color: var(--color-accent); text-underline-offset: 0.25em; }
 .index-head .fig { font-family: var(--font-display); font-size: var(--text-lg); line-height: 1; color: var(--color-ink-2); }
 .index-head .t, .index-row .t { min-width: 0; overflow-wrap: anywhere; }
-.index-goal > .gauge { margin-bottom: var(--space-2xs); }
+.index-goal > .note { margin: 0 0 var(--space-2xs); max-width: none; font-size: var(--text-sm); line-height: 1.45; color: var(--color-muted); overflow-wrap: anywhere; }
 .index-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); width: 100%; min-height: 36px; padding: var(--space-2xs) var(--space-xs); border: 0; background: none; color: var(--color-ink-2); font: 400 var(--text-md)/1.35 var(--font-body); text-align: left; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
 .index-row:hover { background: var(--color-wash-2); color: var(--color-ink); }
-.meter { position: relative; display: block; flex-shrink: 0; height: 4px; background: var(--color-wash-3); overflow: hidden; }
-.meter > i { position: absolute; inset: 0; transform-origin: left center; background: var(--color-accent-2); }
-/* a gauge that can be set: the ticks inside a taller hit area, which takes the focus ring */
-.gauge { display: block; padding: var(--space-xs) 0; cursor: pointer; }
-.gauge > .meter { height: 12px; }
-.gauge:hover > .meter > i { background: color-mix(in oklab, var(--color-accent-2) 80%, var(--color-ink)); }
-/* drawn as twenty ticks, like a level gauge */
-.meter--ticks { height: 10px; background: transparent; -webkit-mask-image: repeating-linear-gradient(90deg, var(--color-ink) 0 calc(5% - 2px), transparent calc(5% - 2px) 5%); mask-image: repeating-linear-gradient(90deg, var(--color-ink) 0 calc(5% - 2px), transparent calc(5% - 2px) 5%); }
-.meter--ticks::before { content: ""; position: absolute; inset: 0; background: var(--color-wash-3); }
 
 /* Mail: sender and time on one line, the subject under it. Opened, the inbox
    keeps the left and the message takes the rest. */
@@ -573,6 +576,7 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .cc-clock time { font-size: 3.5rem; }
   .cc-acts { grid-column: 1 / -1; flex-wrap: wrap; justify-content: flex-start; }
   .cc-bar { --tab: calc(100cqi / 6); flex-direction: column; }
+  .cc-nav .home { width: calc(var(--tab) * 2); }
   .cc-nav { overflow-x: auto; scrollbar-width: none; border-right: 0; border-bottom: 1px solid var(--glass-rim); }
   /* The same board in two columns: Blake, Today and the queue on the left, the
      mail beside them, the map under it all. It grows with its boxes, so the foot
@@ -609,8 +613,11 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .lists { height: auto; min-height: 0; max-height: 22rem; }
 }
 /* Wide enough for one row on the deck, but only just: with the sound keys there,
-   Refresh is down to its mark and the keys sit closer around their words. */
+   Refresh is down to its mark and the keys sit closer around their words. The
+   volume in the bar is shorter, and a new project is typed over the map's count. */
 @media (min-width: 75.01rem) and (max-width: 89.99rem) {
+  .cc { --level: 8rem; }
+  .stage-field:has(.stage-tools .field) .count { visibility: hidden; }
   .bank ~ .btn .word { display: none; }
   .bank .btn, .bank ~ .btn { padding: 0 var(--space-xs); }
   .cc-clock time { font-size: 4rem; }

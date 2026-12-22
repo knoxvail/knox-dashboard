@@ -11,7 +11,7 @@ import type { ActionItem, Goal, Project } from "./kit";
 type MapNode = {
   id: string; kind: "root" | "goal" | "project" | "action" | "item";
   label: string; r: number; x: number; y: number; vx: number; vy: number;
-  pct?: number; done?: boolean; parentId?: string; refId?: string; // refId = the row it stands for
+  done?: boolean; parentId?: string; refId?: string; // refId = the row it stands for
 };
 type MapEdge = { a: number; b: number; rest: number };
 type Graph = { nodes: MapNode[]; edges: MapEdge[] };
@@ -34,7 +34,7 @@ function buildGraph(goals: Goal[], projects: Project[], actions: ActionItem[]): 
   const goalTokens = goals.map(g => new Set([...mapTokens(g.title), ...mapTokens(g.notes || "")]));
   goals.forEach((g, i) => {
     const ang = (i / Math.max(goals.length, 1)) * Math.PI * 2 - Math.PI / 2;
-    add({ id: g.id, kind: "goal", label: g.title, pct: g.percent, r: 8, x: Math.cos(ang) * 150, y: Math.sin(ang) * 150, vx: 0, vy: 0, refId: g.id });
+    add({ id: g.id, kind: "goal", label: g.title, r: 8, x: Math.cos(ang) * 150, y: Math.sin(ang) * 150, vx: 0, vy: 0, refId: g.id });
     link("root", g.id, 160);
   });
   // a thing hangs off the goal whose vocabulary it shares; the rest hang off the centre
@@ -54,7 +54,6 @@ function buildGraph(goals: Goal[], projects: Project[], actions: ActionItem[]): 
     add({
       id: `prj-${p.id}`, kind: "project", label: p.title, r: 5.5 + Math.min(p.items.length, 8) * 0.4,
       x: px + Math.cos(i * 2.1) * 80, y: py + Math.sin(i * 2.1) * 80, vx: 0, vy: 0, parentId: parent, refId: p.id,
-      pct: p.items.length ? Math.round((p.items.filter(it => it.checked).length / p.items.length) * 100) : undefined,
     });
     link(parent, `prj-${p.id}`, parent === "root" ? 200 : 95);
     p.items.forEach((it, j) => {
@@ -119,46 +118,57 @@ function settle(g: Graph, rounds: number, from = 1) {
   for (const n of g.nodes) { n.vx = 0; n.vy = 0; }
 }
 
+// The routine still opens some notes with a score ("Holding at 99, which ...").
+// That sentence is left out; the rest of the note is shown as it was written.
+const unscored = (note: string) => note.trim().replace(/^(?:(?:Holding|Staying) at|(?:Moving|Moved)(?: from)? \d{1,3} to) \d{1,3}\b[^.\n]*\.\s+/, "");
+
 const COLD = 0.02;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
-const stepsLine = (p: Project) => {
-  if (p.items.length === 0) return "no steps yet";
-  const done = p.items.filter(it => it.checked).length;
-  return `${done} of ${p.items.length} ${p.items.length === 1 ? "step" : "steps"} done`;
-};
+const stepsLine = (p: Project) =>
+  p.items.length ? `, ${p.items.filter(it => it.checked).length} of ${p.items.length} ${p.items.length === 1 ? "step" : "steps"} checked` : "";
 
-// A goal's progress, set by clicking along it or with the arrow keys.
 // the order names are drawn in, and the order they give way to each other
 const RANK: Record<MapNode["kind"], number> = { root: 0, goal: 1, project: 2, action: 3, item: 4 };
 
-// A goal's level as a gauge of twenty ticks, one for each 5% it can be set to.
-// The ticks sit inside a taller hit area that carries the focus ring, since the
-// tick mask would clip a ring drawn on the gauge itself.
-function Meter({ goal, onSet }: { goal: Goal; onSet: (id: string, percent: number) => void }) {
+// What finished means for a goal. Only Knox fills this in, and until he does it
+// says nothing. Enter or leaving the box saves it; Escape puts the old words back.
+function DoneWhen({ goal, onSave }: { goal: Goal; onSave: (id: string, text: string) => Promise<boolean> }) {
+  const saved = goal.finish || "";
+  const [text, setText] = useState(saved);
+  const box = useRef<HTMLTextAreaElement>(null);
+  // new words from Notion come in, unless this box is being typed in
+  useEffect(() => { if (document.activeElement !== box.current) setText(saved); }, [saved]);
+  const sent = useRef<string | null>(null);
+  const save = () => {
+    const line = text.trim();
+    if (line === saved || line === sent.current) return;
+    sent.current = line;
+    onSave(goal.id, line).then(() => { sent.current = null; });
+  };
+  // a box closed mid-word (Alt and a number, a click on the map) saves what is in it
+  const last = useRef(save);
+  useEffect(() => { last.current = save; });
+  useEffect(() => () => last.current(), []);
   return (
-    <div
-      className="gauge"
-      role="slider" tabIndex={0}
-      aria-label={`Progress on ${goal.title}`}
-      aria-valuemin={0} aria-valuemax={100} aria-valuenow={goal.percent}
-      title="Click along the bar to set it"
-      onClick={(e) => {
-        const b = e.currentTarget.getBoundingClientRect();
-        onSet(goal.id, Math.round(((e.clientX - b.left) / b.width) * 20) * 5);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "ArrowRight" || e.key === "ArrowUp") { e.preventDefault(); onSet(goal.id, goal.percent + 5); }
-        if (e.key === "ArrowLeft" || e.key === "ArrowDown") { e.preventDefault(); onSet(goal.id, goal.percent - 5); }
-      }}
-    >
-      <div className="meter meter--ticks"><i style={{ transform: `scaleX(${Math.max(0, Math.min(1, goal.percent / 100))})` }} /></div>
-    </div>
+    <label className="done-when">
+      <span className="meta">Done when</span>
+      <textarea
+        ref={box} className="field" rows={2} value={text}
+        placeholder="Say what finished means"
+        onChange={(e) => setText(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.blur(); }
+          if (e.key === "Escape") { e.stopPropagation(); setText(saved); }
+        }}
+      />
+    </label>
   );
 }
 
 export function MapStage({
   open, onToggle, goals, projects, actions, loading, vault,
-  onOpenProject, onOpenAction, onSetPercent, onAddProject, onFile, onStore, onToQueue, onExtract,
+  onOpenProject, onOpenAction, onSaveFinish, onAddProject, onFile, onStore, onToQueue, onExtract,
 }: {
   open: boolean; onToggle: () => void;
   goals: Goal[]; projects: Project[]; actions: ActionItem[];
@@ -166,7 +176,7 @@ export function MapStage({
   vault: string; // the Obsidian vault's name, or "" where there is no vault to link to
   onOpenProject: (id: string) => void;
   onOpenAction: (id: string) => void;
-  onSetPercent: (id: string, percent: number) => void;
+  onSaveFinish: (id: string, text: string) => Promise<boolean>; // his line for what finished means
   onAddProject: (title: string) => Promise<unknown>;
   onFile: (projectId: string, taskId: string) => void;   // a queue row dropped on a project
   onStore: (taskId: string) => void;                      // a queue row dropped on open ground
@@ -304,11 +314,9 @@ export function MapStage({
         const r = n.r * (hot ? 1.25 : 1);
         ctx.globalAlpha = alpha(n.id);
         if (n.kind === "goal") {
-          // a goal's ring: a dim track, then the arc for its percent
-          ctx.strokeStyle = C.rule3; ctx.lineWidth = 2.4 / root2;
-          ctx.beginPath(); ctx.arc(n.x, n.y, r + 3.4, 0, Math.PI * 2); ctx.stroke();
-          ctx.strokeStyle = C.accent2;
-          ctx.beginPath(); ctx.arc(n.x, n.y, r + 3.4, -Math.PI / 2, -Math.PI / 2 + ((n.pct ?? 0) / 100) * Math.PI * 2); ctx.stroke();
+          // a goal is a ringed dot. The ring measures nothing
+          ctx.strokeStyle = C.muted; ctx.lineWidth = 1.2 / root2;
+          ctx.beginPath(); ctx.arc(n.x, n.y, r + 4, 0, Math.PI * 2); ctx.stroke();
           ctx.fillStyle = hot ? C.ink : C.ink2;
           ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fill();
         } else {
@@ -332,7 +340,7 @@ export function MapStage({
       for (const { n, r, hot, a } of names) {
         const fs = (n.kind === "item" ? 12 : 13) / root2;
         ctx.font = `${fs}px ${C.body}`;
-        const text = clip(n.label, 26) + (n.kind === "goal" ? ` ${n.pct}%` : "");
+        const text = clip(n.label, 26);
         const half = ctx.measureText(text).width / 2 + 3 / root2;
         const y = n.y + r + 13 / root2;
         const box = [n.x - half, y - fs * 0.9, n.x + half, y + fs * 0.3];
@@ -590,9 +598,9 @@ export function MapStage({
           <aside className="stage-card" aria-label={selGoal.title}>
             {close}
             <h3 className="name">{selGoal.title}</h3>
-            <Meter goal={selGoal} onSet={onSetPercent} />
-            <span className="meta">Goal, {selGoal.percent}% there, {under(selGoal.id).length} {under(selGoal.id).length === 1 ? "project" : "projects"} under it</span>
-            {selGoal.notes?.trim() ? <p className="note">{selGoal.notes}</p> : null}
+            <span className="meta">Goal, {under(selGoal.id).length} {under(selGoal.id).length === 1 ? "project" : "projects"} placed under it by shared words</span>
+            <DoneWhen key={selGoal.id} goal={selGoal} onSave={onSaveFinish} />
+            {selGoal.notes?.trim() ? <><span className="meta">From the morning routine</span><p className="note">{unscored(selGoal.notes)}</p></> : null}
             {vault ? <div className="acts"><a className="btn" href={noteUrl(vault, "Goals", selGoal.title)}>Open note</a></div> : null}
           </aside>
         )}
@@ -600,7 +608,7 @@ export function MapStage({
           <aside className="stage-card" aria-label={selProject.title}>
             {close}
             <h3 className="name">{selProject.title}</h3>
-            <span className="meta">Project, {stepsLine(selProject)}{goalOf(`prj-${selProject.id}`) ? `, under ${goalOf(`prj-${selProject.id}`)!.title}` : ""}</span>
+            <span className="meta">Project{stepsLine(selProject)}{goalOf(`prj-${selProject.id}`) ? `, placed under ${goalOf(`prj-${selProject.id}`)!.title} by shared words` : ""}</span>
             {selProject.items.length > 0 && (
               <ul className="steps">
                 {selProject.items.slice(0, 6).map(it => <li key={it.id} className={it.checked ? "is-done" : undefined}><span>{it.text || "Untitled"}</span></li>)}
@@ -648,9 +656,9 @@ export function MapStage({
             {goals.map(g => (
               <section key={g.id} className="index-goal">
                 <button type="button" className="index-head" aria-pressed={selectedId === g.id} onClick={() => setSelectedId(cur => (cur === g.id ? null : g.id))}>
-                  <span className="t">{g.title}</span><span className="fig">{g.percent}%</span>
+                  <span className="t">{g.title}</span><span className="fig">{under(g.id).length}</span>
                 </button>
-                <Meter goal={g} onSet={onSetPercent} />
+                {g.finish && <p className="note">Done when {g.finish}</p>}
                 {under(g.id).map(p => (
                   <button type="button" key={p.id} className="index-row" onClick={() => onOpenProject(p.id)} title="Open this project">
                     <span className="t">{p.title}</span>

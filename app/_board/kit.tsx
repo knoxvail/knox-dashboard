@@ -10,9 +10,10 @@ export type SavedLink = { label: string; url: string };
 // An action item written by the Cowork routine: a headline, a one-line why, and
 // a full plan (its Notion page body) rendered in the same notes format.
 export type ActionItem = { id: string; title: string; notes?: string; plan?: string; links?: string; scratch?: string; order?: number | null; done?: boolean; status?: string };
-// A big goal (Notion row, Type = "Goal"): Percent 0–100 plus a one-line "how
-// it's going" in Notes. Maintained by the morning routine, nudgeable by hand.
-export type Goal = { id: string; title: string; notes?: string; percent: number; order?: number | null };
+// A big goal (Notion row, Type = "Goal"). Notes is the morning routine's word on
+// how it is going; `finish` is what done means, and only Knox writes that. No
+// goal carries a score: nobody else can say how far along it is.
+export type Goal = { id: string; title: string; notes?: string; finish?: string; order?: number | null };
 // one of Blake's requests (Dashboard = "Blake" in the tasks DB), added from his
 // app; `response` is Knox's written reply, kept in the row's Response property
 export type BlakeItem = { id: string; title: string; notes?: string; done: boolean; response?: string; side?: "B" | "K"; created?: string };

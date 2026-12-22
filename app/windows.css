@@ -3,7 +3,7 @@
    roles at the top of globals.css.
 
    The frame (.scrim, .win with its head, body and foot, .win-row, .tick) and
-   the controls (.btn, .icon-btn, .field, .link, .label, .meter) are written
+   the controls (.btn, .icon-btn, .field, .link, .label) are written
    in globals.css. Its own rules follow this file in the cascade, so a rule
    here that adjusts one of those names two classes to win the tie. */
 
@@ -49,8 +49,7 @@
 .proj-list-side { display: flex; align-items: baseline; gap: var(--space-xs); }
 .proj-count, .links-count { font-family: var(--font-display); font-size: var(--text-lg); line-height: 1; font-variant-numeric: lining-nums; color: var(--color-muted); }
 
-/* The checklist: a gauge of what is done, the steps, and a box to add one. */
-.proj-meter { margin: var(--space-sm) var(--space-md) var(--space-2xs); }
+/* The checklist: the steps, and a box to add one. */
 .proj-rows { flex: 1; min-height: 2.5rem; overflow-y: auto; padding: var(--space-xs); }
 .win-note.proj-empty, .win-note.links-empty { padding: var(--space-2xs) var(--space-xs); }
 /* One step: the tick, the text (click it to edit) and a remove button that

@@ -127,9 +127,9 @@ export async function GET() {
     // `status` is carried so a finished item can be un-finished back to where it
     // was, and `done` is what makes it render crossed off instead of disappearing.
     const actionPages: { id: string; title: string; order: number | null; notes: string; links: string; scratch: string; status: string; done: boolean }[] = [];
-    // big goals (Type = "Goal"): Percent 0–100 + a one-line "how it's going" in
-    // Notes. The morning routine maintains them; the Today panel renders them.
-    const goals: { id: string; title: string; order: number | null; notes: string; percent: number }[] = [];
+    // big goals (Type = "Goal"): Notes is the morning routine's word on how each
+    // is going, and Scratch is Knox's own line for what finished means
+    const goals: { id: string; title: string; order: number | null; notes: string; finish: string }[] = [];
     // the daily one-liner on how everything fits together (Type = "Brief"),
     // rewritten by the morning routine; the banner renders it verbatim
     let brief = "";
@@ -182,8 +182,8 @@ export async function GET() {
         return;
       }
       if (typeProp?.select?.name === "Goal") {
-        const percent = Math.max(0, Math.min(100, (page.properties as any)["Percent"]?.number ?? 0));
-        goals.push({ id: page.id, title, order, notes, percent });
+        const finish = ((page.properties as any)["Scratch"]?.rich_text || []).map((t: any) => t.plain_text).join("");
+        goals.push({ id: page.id, title, order, notes, finish });
         return;
       }
       if (typeProp?.select?.name === "Brief") {
@@ -253,28 +253,6 @@ export async function POST(request: Request) {
       }
 
       return NextResponse.json({ success: true });
-    }
-
-    // Nudge a big goal's progress from the dashboard (Percent 0–100).
-    if (action === "setGoalPercent") {
-      if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
-      if (typeof body.percent !== "number" || !isFinite(body.percent)) {
-        return NextResponse.json({ error: "Invalid percent" }, { status: 400 });
-      }
-      const pct = Math.max(0, Math.min(100, Math.round(body.percent)));
-      const notionRes = await fetch(`https://api.notion.com/v1/pages/${id}`, {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Notion-Version": "2022-06-28",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ properties: { Percent: { number: pct } } }),
-      });
-      if (!notionRes.ok) {
-        return NextResponse.json({ error: await notionRes.json() }, { status: notionRes.status });
-      }
-      return NextResponse.json({ success: true, percent: pct });
     }
 
     // Tag or un-tag a row as a Today action item. Tagging pulls a task onto the
@@ -584,7 +562,6 @@ export async function POST(request: Request) {
       if (!db.properties?.Notes) missing.Notes = { rich_text: {} };
       if (!db.properties?.Rating) missing.Rating = { number: {} };
       if (!db.properties?.Links) missing.Links = { rich_text: {} };
-      if (!db.properties?.Percent) missing.Percent = { number: {} }; // big-goal progress, 0–100
       if (!db.properties?.Scratch) missing.Scratch = { rich_text: {} }; // personal notes on Today items, separate from the routine's why-line
       if (Object.keys(missing).length === 0) return NextResponse.json({ success: true, existed: true });
       const patch = await fetch(`https://api.notion.com/v1/databases/${dbId}`, {
@@ -682,8 +659,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true });
     }
 
-    // Personal notes on a Today item (the Scratch property — the routine's
-    // why-line in Notes is never touched by this).
+    // Knox's own words on a row, in the Scratch property: his notes on a Today
+    // item, or what finished means for a goal. The routine's Notes stay as they are.
     if (action === "setScratch") {
       if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
       if (typeof body.scratch !== "string") return NextResponse.json({ error: "Invalid scratch" }, { status: 400 });
