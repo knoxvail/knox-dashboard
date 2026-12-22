@@ -1732,13 +1732,6 @@ function Dashboard() {
   const openAction = openActionId ? actions.find(a => a.id === openActionId) : null;
   // one queue: rows held at the top first, then the rest, each in its saved order
   const queue = [...shortTerm.filter(t => t.priority), ...shortTerm.filter(t => !t.priority)];
-  // what each box holds, shown on its key in the selector
-  const paneCounts: Partial<Record<PaneKey, number>> = {
-    queue: queue.length,
-    map: longTerm.length,
-    mail: gmailConnected ? emails.length : undefined,
-    blake: blakeItems.filter(i => !i.done).length,
-  };
   // Today shows six, full stop. Anything tagged beyond six stays off the board
   // (the header shows the surplus count so over-tagging is visible).
   const todayShown = actions.slice(0, 6);
@@ -1772,13 +1765,11 @@ function Dashboard() {
             <button
               key={p.key} type="button"
               aria-current={openPane === p.key ? "page" : undefined}
-              aria-label={paneCounts[p.key] !== undefined ? `${p.name}, ${paneCounts[p.key]}` : p.name}
               aria-keyshortcuts={`Alt+${i + 1}`}
               onClick={() => setOpenPane(p.key)}
               title={`Open ${p.name} (Alt ${i + 1})`}
             >
               {p.name}
-              {paneCounts[p.key] !== undefined && <span className="fig">{paneCounts[p.key]}</span>}
             </button>
           ))}
         </nav>

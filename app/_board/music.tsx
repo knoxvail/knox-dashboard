@@ -145,13 +145,12 @@ function Cover({ now, src = now?.albumArt, alt = "" }: { now: NowPlaying | null;
 
 function Transport({ player, big }: { player: Player; big?: boolean }) {
   const playing = !!player.now?.playing;
-  const key = big ? undefined : "icon-btn icon-btn--bare";
-  const size = big ? 22 : 14;
+  const size = big ? 22 : 20;
   return (
     <div className={big ? "keys" : "ctl"} role="group" aria-label="Playback">
-      <button type="button" className={key} aria-label="Previous track" title="Previous track" onClick={() => player.press("previous")}><Icon name="prev" size={size} /></button>
-      <button type="button" className={key} data-down={playing || undefined} aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause" : "Play"} onClick={() => player.press(playing ? "pause" : "play")}><Icon name={playing ? "pause" : "play"} size={size} /></button>
-      <button type="button" className={key} aria-label="Next track" title="Next track" onClick={() => player.press("next")}><Icon name="next" size={size} /></button>
+      <button type="button" aria-label="Previous track" title="Previous track" onClick={() => player.press("previous")}><Icon name="prev" size={size} /></button>
+      <button type="button" data-down={(big && playing) || undefined} aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause" : "Play"} onClick={() => player.press(playing ? "pause" : "play")}><Icon name={playing ? "pause" : "play"} size={size} /></button>
+      <button type="button" aria-label="Next track" title="Next track" onClick={() => player.press("next")}><Icon name="next" size={size} /></button>
     </div>
   );
 }
@@ -203,9 +202,9 @@ function Volume({ player, id, bare }: { player: Player; id: string; bare?: boole
   const off = volume === null;
   return (
     <div className="level" title={off && now?.deviceName ? `${now.deviceName} keeps its own volume` : undefined}>
-      <label htmlFor={id}>{bare ? <><Icon name="volume" /><span className="vh">Volume</span></> : "Volume"}</label>
+      <label htmlFor={id}>{bare ? <><Icon name="volume" size={18} /><span className="vh">Volume</span></> : "Volume"}</label>
       <input
-        id={id} type="range" className="fader" min={0} max={100} value={volume ?? 0} disabled={off}
+        id={id} type="range" className={bare ? "fader fader--line" : "fader"} min={0} max={100} value={volume ?? 0} disabled={off}
         style={{ "--at": (volume ?? 0) / 100 } as CSSProperties}
         onChange={e => player.setVolume(Number(e.target.value))}
       />
@@ -214,9 +213,10 @@ function Volume({ player, id, bare }: { player: Player; id: string; bare?: boole
   );
 }
 
-// The last page key, and what is playing on it. The key is the whole of the row
-// that is left: the controls lie on top of it, and a press anywhere else on it
-// opens Music. Opened, the player has all of this, so the name stays alone.
+// The last page key, and the player on it. The key is the name, the cover and
+// what is on; a press anywhere on it opens Music. The place in the track runs
+// along its foot, and the keys and the volume follow in boxes of their own.
+// Opened, the player has all of this, so the name stays alone.
 export function StripPlayer({ player, open, onOpen }: { player: Player; open: boolean; onOpen: () => void }) {
   const { now } = player; // null until the first reading is in
   const on = !open && now?.connected ? now : null;
