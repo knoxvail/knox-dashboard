@@ -3,6 +3,11 @@ import { isFilesHolder, listFiles } from "../blake/shared";
 
 export const revalidate = 0;
 
+// Notion takes at most 2,000 characters in one piece of text, so longer text is
+// sent in pieces (never split inside an emoji). The reads below join them again.
+const inPieces = (text: string) =>
+  (text.match(/[\s\S]{1,2000}(?![\uDC00-\uDFFF])/g) || []).map((content) => ({ type: "text", text: { content } }));
+
 // A project's checklist items are stored as to_do blocks inside its Notion page.
 // Notion pages don't expose a child count, so we fetch each project's children to
 // show item counts and the hover preview. Errors are swallowed to [] so one bad
@@ -413,7 +418,7 @@ export async function POST(request: Request) {
         },
         body: JSON.stringify({
           children: [
-            { type: "to_do", to_do: { rich_text: [{ type: "text", text: { content: text.trim() } }], checked: false } },
+            { type: "to_do", to_do: { rich_text: inPieces(text.trim()), checked: false } },
           ],
         }),
       });
@@ -462,7 +467,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
       }
       const todo: Record<string, unknown> = {};
-      if (hasText) todo.rich_text = [{ type: "text", text: { content: text.trim() } }];
+      if (hasText) todo.rich_text = inPieces(text.trim());
       if (hasChecked) todo.checked = body.checked;
       const notionRes = await fetch(`https://api.notion.com/v1/blocks/${itemId}`, {
         method: "PATCH",
@@ -511,10 +516,10 @@ export async function POST(request: Request) {
       }
 
       const children = [
-        { type: "to_do", to_do: { rich_text: [{ type: "text", text: { content: String(title || "Untitled").slice(0, 2000) } }], checked: false } },
+        { type: "to_do", to_do: { rich_text: inPieces(String(title || "Untitled")), checked: false } },
         ...(Array.isArray(items) ? items : []).map((it: any) => ({
           type: "to_do",
-          to_do: { rich_text: [{ type: "text", text: { content: String(it?.text || "").slice(0, 2000) } }], checked: !!it?.checked },
+          to_do: { rich_text: inPieces(String(it?.text || "")), checked: !!it?.checked },
         })),
       ];
 
@@ -611,7 +616,7 @@ export async function POST(request: Request) {
       const H = { Authorization: `Bearer ${token}`, "Notion-Version": "2022-06-28", "Content-Type": "application/json" };
       const children = items.map((it: any) => ({
         type: "to_do",
-        to_do: { rich_text: [{ type: "text", text: { content: String(it?.text || "").slice(0, 2000) } }], checked: !!it?.checked },
+        to_do: { rich_text: inPieces(String(it?.text || "")), checked: !!it?.checked },
       }));
       const appendRes = await fetch(`https://api.notion.com/v1/blocks/${projectId}/children`, {
         method: "PATCH", headers: H, body: JSON.stringify({ children }),
@@ -637,7 +642,7 @@ export async function POST(request: Request) {
       const createRes = await fetch("https://api.notion.com/v1/pages", {
         method: "POST", headers: H,
         body: JSON.stringify({ parent: { database_id: dbId }, properties: {
-          Name: { title: [{ text: { content: (text.trim() || "Untitled").slice(0, 2000) } }] },
+          Name: { title: inPieces(text.trim() || "Untitled") },
           Status: { status: { name: "Short Term" } },
         } }),
       });
@@ -668,11 +673,10 @@ export async function POST(request: Request) {
     if (action === "setLinks") {
       if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
       if (typeof body.links !== "string") return NextResponse.json({ error: "Invalid links" }, { status: 400 });
-      const content = body.links.slice(0, 2000);
       const notionRes = await fetch(`https://api.notion.com/v1/pages/${id}`, {
         method: "PATCH",
         headers: { Authorization: `Bearer ${token}`, "Notion-Version": "2022-06-28", "Content-Type": "application/json" },
-        body: JSON.stringify({ properties: { Links: { rich_text: content ? [{ text: { content } }] : [] } } }),
+        body: JSON.stringify({ properties: { Links: { rich_text: inPieces(body.links) } } }),
       });
       if (!notionRes.ok) return NextResponse.json({ error: await notionRes.json() }, { status: notionRes.status });
       return NextResponse.json({ success: true });
@@ -683,11 +687,10 @@ export async function POST(request: Request) {
     if (action === "setScratch") {
       if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
       if (typeof body.scratch !== "string") return NextResponse.json({ error: "Invalid scratch" }, { status: 400 });
-      const content = body.scratch.slice(0, 2000);
       const notionRes = await fetch(`https://api.notion.com/v1/pages/${id}`, {
         method: "PATCH",
         headers: { Authorization: `Bearer ${token}`, "Notion-Version": "2022-06-28", "Content-Type": "application/json" },
-        body: JSON.stringify({ properties: { Scratch: { rich_text: content ? [{ text: { content } }] : [] } } }),
+        body: JSON.stringify({ properties: { Scratch: { rich_text: inPieces(body.scratch) } } }),
       });
       if (!notionRes.ok) return NextResponse.json({ error: await notionRes.json() }, { status: notionRes.status });
       return NextResponse.json({ success: true });
@@ -696,11 +699,10 @@ export async function POST(request: Request) {
     if (action === "setClientNotes") {
       if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
       if (typeof body.notes !== "string") return NextResponse.json({ error: "Invalid notes" }, { status: 400 });
-      const content = body.notes.slice(0, 2000);
       const notionRes = await fetch(`https://api.notion.com/v1/pages/${id}`, {
         method: "PATCH",
         headers: { Authorization: `Bearer ${token}`, "Notion-Version": "2022-06-28", "Content-Type": "application/json" },
-        body: JSON.stringify({ properties: { Notes: { rich_text: content ? [{ text: { content } }] : [] } } }),
+        body: JSON.stringify({ properties: { Notes: { rich_text: inPieces(body.notes) } } }),
       });
       if (!notionRes.ok) return NextResponse.json({ error: await notionRes.json() }, { status: notionRes.status });
       return NextResponse.json({ success: true });

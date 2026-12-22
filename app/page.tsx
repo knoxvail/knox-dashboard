@@ -201,7 +201,7 @@ const AddTaskInput = forwardRef<AddHandle, { onAdd: (title: string) => Promise<u
   function AddTaskInput({ onAdd, placeholder = "New task" }, ref) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [refused, setRefused] = useState<string[]>([]); // rows that did not save, waiting for the box to be free
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -209,11 +209,12 @@ const AddTaskInput = forwardRef<AddHandle, { onAdd: (title: string) => Promise<u
   // the type-anywhere shortcut open it already carrying the first keystroke
   useImperativeHandle(ref, () => ({
     open: () => setOpen(true),
-    openWith: (seed: string) => { setValue(v => v + seed); setOpen(true); },
+    openWith: (seed: string) => { setValue(v => v + seed); setOpen(true); inputRef.current?.focus(); },
   }), []);
 
   useEffect(() => {
-    if (open) setTimeout(() => inputRef.current?.focus(), 50);
+    // it can open by itself, below: a field being typed in keeps the keyboard
+    if (open && !isTextField(document.activeElement)) inputRef.current?.focus();
   }, [open]);
 
   // auto-collapse when you interact anywhere outside the input and nothing was
@@ -229,14 +230,19 @@ const AddTaskInput = forwardRef<AddHandle, { onAdd: (title: string) => Promise<u
     return () => document.removeEventListener("pointerdown", onDown, true);
   }, [open, value]);
 
+  // a row that did not save hands its words back, as soon as the box is free
+  useEffect(() => {
+    if (open || !refused.length) return;
+    setValue(refused[0]); setOpen(true); setRefused(r => r.slice(1));
+  }, [open, refused]);
+
   const submit = async () => {
     const trimmed = value.trim();
     if (!trimmed) return;
-    setLoading(true);
-    await onAdd(trimmed);
+    // the row is in the list already, so the box is free for the next one
     setValue("");
     setOpen(false);
-    setLoading(false);
+    if (await onAdd(trimmed) === null) setRefused(r => [...r, trimmed]);
   };
 
   if (!open) return (
@@ -252,22 +258,39 @@ const AddTaskInput = forwardRef<AddHandle, { onAdd: (title: string) => Promise<u
         className="field"
         value={value}
         onChange={e => setValue(e.target.value)}
-        onKeyDown={e => { if (e.key === "Enter") submit(); if (e.key === "Escape") { setOpen(false); setValue(""); } }}
+        onKeyDown={e => { if (e.key === "Enter") submit(); if (e.key === "Escape") { e.stopPropagation(); setOpen(false); setValue(""); } }}
         // auto-collapse when you click away and nothing was typed
         onBlur={() => { if (!value.trim()) { setOpen(false); setValue(""); } }}
         placeholder={placeholder}
         aria-label={placeholder}
         style={{ flex: 1 }}
       />
-      <button type="button" className="btn" onClick={submit} disabled={loading} aria-busy={loading || undefined}>
-        {loading ? "Adding" : "Add"}
-      </button>
+      <button type="button" className="btn" onClick={submit}>Add</button>
       <button type="button" className="icon-btn icon-btn--bare" onClick={() => { setOpen(false); setValue(""); }} aria-label="Cancel" style={{ width: "var(--ctl-h)", height: "var(--ctl-h)" }}>
         <Icon name="close" size={12} />
       </button>
     </div>
   );
 });
+
+// ---- Reads that are older than the screen ------------------------------------
+// A read of the board that was on its way while something was being saved lands
+// with the rows as they were before, and would undo it on screen. So every save
+// to the task list is noted here, and fetchTasks lets such a read go and asks
+// again once nothing has been saved for three seconds (Notion's list runs a
+// little behind a save), no window is open and no row is still being added. It
+// is named fetch on purpose: every save in this file goes through it without
+// having to say so, and none can be left out.
+let saving = 0, savedAt = 0, again = 0;
+const fetch: typeof window.fetch = async (url, init) => {
+  if (url !== "/api/notion" || !init) return window.fetch(url, init);
+  saving++;
+  try { return await window.fetch(url, init); } finally { saving--; savedAt = performance.now(); }
+};
+const whenQuiet = (read: () => void, busy: () => boolean) => {
+  window.clearTimeout(again);
+  again = window.setTimeout(() => (busy() || saving || performance.now() - savedAt < 3000 ? whenQuiet(read, busy) : read()), 500);
+};
 
 // stable sort by manual Order; unordered items (null) keep their fetch order (last)
 const byOrder = (a: { order?: number | null }, b: { order?: number | null }) => (a.order ?? Infinity) - (b.order ?? Infinity);
@@ -685,18 +708,22 @@ function Dashboard() {
 
   // ensure the tasks DB has an "Order" field so manual reordering can persist
   useEffect(() => {
-    fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ensureOrderField" }) }).catch(() => {});
+    // window.fetch: it changes no rows, so the first read need not wait for it
+    window.fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ensureOrderField" }) }).catch(() => {});
   }, []);
 
   // Each source fetches independently so one slow endpoint never blocks the
   // others — no single-dependency bottleneck.
   const fetchTasks = useCallback(async () => {
     try {
+      const asked = performance.now();
       const res = await fetch("/api/notion");
       // A failed read keeps what is on screen, and the device's copy, as they are.
       if (!res.ok) return;
       const data = await res.json();
       if (!Array.isArray(data.shortTerm) || !Array.isArray(data.actions)) return;
+      // something was saved while this was on its way: what is on screen is newer
+      if (saving || savedAt > asked) { whenQuiet(fetchTasks, () => modalOpenRef.current || tempPendingRef.current); return; }
       // The queue and Clients keep the manual Order saved in Notion; projects
       // are placed by the map, so their order is left alone.
       const nextShort: Project[] = (data.shortTerm || []).slice().sort(byOrder);
@@ -812,9 +839,9 @@ function Dashboard() {
       fetch("/api/notion", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "setActionTag", id, tagged, ...(typeof order === "number" ? { order } : {}) }),
-      });
+      }).then(r => r.ok, () => false); // whether it took
     try {
-      await Promise.all(finished.map(a => tag(a.id, false)));
+      if ((await Promise.all(finished.map(a => tag(a.id, false)))).includes(false)) throw new Error();
       pushUndo("clear Today", async () => {
         await Promise.all(finished.map(a => tag(a.id, true, a.order))).catch(() => {});
         await fetchTasks();
@@ -942,10 +969,10 @@ function Dashboard() {
   }, []);
 
   // ---- Type anywhere → Short Term ------------------------------------------
-  // With nothing focused, just start typing: the Short Term add box opens with
+  // Outside a text field, just start typing: the Short Term add box opens with
   // that first keystroke already in it. "/" and "`" are left for other tools
   // (a dictation app may use the backtick as its talk key), and
-  // modals/inputs/buttons are left alone.
+  // windows, fields and the other open pages are left alone.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -953,8 +980,11 @@ function Dashboard() {
       if (modalOpenRef.current) return;
       const a = document.activeElement as HTMLElement | null;
       if (isTextField(a)) return;
-      // focused buttons/links/rows handle their own keys (Space/Enter activate)
-      if (a && a !== document.body && (a.tagName === "BUTTON" || a.tagName === "A" || a.tagName === "SELECT" || a.getAttribute("role") === "button" || a.getAttribute("role") === "radio")) return;
+      // a button or a row keeps the focus after a click, but only Space and Enter
+      // mean anything to it, and neither gets this far
+      if (a?.tagName === "SELECT" || a?.getAttribute("role") === "radio") return;
+      // any other open page covers the queue, and this would type out of sight
+      if (openPaneRef.current && openPaneRef.current !== "queue") return;
       e.preventDefault();
       shortAddRef.current?.openWith?.(e.key);
     };
@@ -985,7 +1015,8 @@ function Dashboard() {
     const iv = setInterval(refresh, 4 * 60 * 1000);
     const onVis = () => { if (!document.hidden) refresh(); };
     document.addEventListener("visibilitychange", onVis);
-    return () => { clearInterval(iv); document.removeEventListener("visibilitychange", onVis); };
+    window.addEventListener("online", refresh); // back on the network: what did not save is put right
+    return () => { clearInterval(iv); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("online", refresh); };
   }, [fetchTasks, fetchGmail, fetchSoren]);
 
 
@@ -1587,16 +1618,20 @@ function Dashboard() {
   const moveActionOut = async (id: string, priority: boolean) => {
     const a = actions.find(x => x.id === id);
     if (!a) return;
+    // numbered after the queue's last number, and shown there from the start:
+    // rows added since the last drag have no number yet and always come last
+    const order = shortTerm.reduce((m, t) => Math.max(m, t.order ?? 0), shortTerm.length) + 1;
     setActions(prev => prev.filter(x => x.id !== id));
-    setShortTerm(prev => [...prev, { id, title: a.title, items: [], priority, notes: a.notes, links: a.links }]);
+    setShortTerm(prev => [...prev, { id, title: a.title, items: [], priority, order, notes: a.notes, links: a.links }].sort(byOrder));
     const post = (body: Record<string, unknown>) =>
-      fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(r => r.ok, () => false); // whether it took
     try {
-      await Promise.all([
-        post({ action: "setActionTag", id, tagged: false }),
+      const took = await Promise.all([
+        post({ action: "setActionTag", id, tagged: false, order }),
         post({ action: "setPriority", id, priority }),
         post({ id, status: "Short Term", action: "move" }),
       ]);
+      if (took.includes(false)) throw new Error();
       pushUndo(`move “${undoClip(a.title)}” off Today`, async () => {
         await Promise.all([
           post({ action: "setActionTag", id, tagged: true, order: a.order }),
@@ -1622,8 +1657,13 @@ function Dashboard() {
   };
 
   // Persist a list's manual order to Notion (Order = index for each page id).
-  const persistTaskOrder = (ids: string[]) => {
-    fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reorderTasks", ids }) }).catch(() => {});
+  // A row still being added has no page to number yet. The server answers 200
+  // even when a row was refused, and says so inside.
+  const persistTaskOrder = async (ids: string[]) => {
+    const body = JSON.stringify({ action: "reorderTasks", ids: ids.filter(id => !id.startsWith("temp-")) });
+    const took = await fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body })
+      .then(async r => r.ok && (await r.json()).success !== false).catch(() => false);
+    if (!took) { await fetchTasks(); toast("Couldn’t save the new order. Try again"); }
   };
   const sortByIds = <T extends { id: string }>(arr: T[], ids: string[]) => {
     const pos = new Map(ids.map((id, i) => [id, i]));
@@ -1643,9 +1683,9 @@ function Dashboard() {
       const arr = list.filter(t => t.id !== draggedId);
       const ti = arr.findIndex(t => t.id === targetId);
       arr.splice(placeBefore ? ti : ti + 1, 0, dr);
-      setList(arr);
+      setList(arr.map((t, i) => ({ ...t, order: i })));
       persistTaskOrder(arr.map(t => t.id));
-      pushUndo("reorder", async () => { setList((cur: any[]) => sortByIds(cur, prevIds)); persistTaskOrder(prevIds); });
+      pushUndo("reorder", async () => { setList((cur: any[]) => sortByIds(cur, prevIds).map((t, i) => ({ ...t, order: i }))); persistTaskOrder(prevIds); });
     };
     if (inShort) {
       const dr = shortTerm.find(t => t.id === draggedId)!;
@@ -1782,13 +1822,98 @@ function Dashboard() {
       </div>
 
       <main className="cc-main" id="board">
-        {/* Blake at the top of the left column, only as tall as what is in it */}
-        <BlakePane
-          open={openPane === "blake"} onToggle={() => togglePane("blake")}
-          items={blakeItems} loading={loading} fileCount={blakeFileCount} sending={blakeSending}
-          onCheck={toggleBlake} onOpenItem={openBlakeReply} onOpenAsk={() => setBlakeAskOpen(true)}
-          onClearDone={clearBlakeDone} onDropFiles={sendFilesToBlake} onOpenShelf={() => setBlakeShelfOpen(true)}
-        />
+        {/* Down the left, Blake's box and the queue, which share the column by what
+            is in them. */}
+        <div className="cc-side">
+          <BlakePane
+            open={openPane === "blake"} onToggle={() => togglePane("blake")}
+            items={blakeItems} loading={loading} fileCount={blakeFileCount} sending={blakeSending}
+            onCheck={toggleBlake} onOpenItem={openBlakeReply} onOpenAsk={() => setBlakeAskOpen(true)}
+            onClearDone={clearBlakeDone} onDropFiles={sendFilesToBlake} onOpenShelf={() => setBlakeShelfOpen(true)}
+          />
+
+          {/* The queue: one list, numbered from the top. Opened, it sits beside
+              the projects, and rows are filed either way by dragging. */}
+          <section className={openPane === "queue" ? "pane is-open" : "pane"} data-pane="queue" aria-label="Queue">
+            <div className="queue-cols">
+              <div
+                className={queueDrag === "queue" ? "queue-col queue-col--numbered is-over" : "queue-col queue-col--numbered"}
+                onDragOver={(e) => {
+                  const t = e.dataTransfer.types;
+                  if (!t.includes("x-today") && !t.includes("x-list/long")) return; // queue rows reorder among themselves
+                  e.preventDefault(); e.dataTransfer.dropEffect = "move";
+                  if (queueDrag !== "queue") setQueueDrag("queue");
+                }}
+                onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setQueueDrag(null); }}
+                onDrop={(e) => {
+                  setQueueDrag(null);
+                  const t = e.dataTransfer.types;
+                  if (!t.includes("x-today") && !t.includes("x-list/long")) return;
+                  e.preventDefault();
+                  dropToQueue(e.dataTransfer.getData("text/plain"));
+                }}
+              >
+                <header className="pane-head">
+                  <h2>Queue</h2>
+                  <div className="side">
+                    <span className="fig">{queue.length}</span>
+                    {openPane !== "queue" && <ExpandButton name="the queue" open={false} onToggle={() => togglePane("queue")} />}
+                  </div>
+                </header>
+                <div className="pane-body" onClick={(e) => { if (e.target === e.currentTarget) shortAddRef.current?.open(); }}>
+                  {loading ? (
+                    Array.from({ length: 4 }).map((_, i) => <div key={i} className="task-row skeleton" aria-hidden />)
+                  ) : (
+                    <TaskList
+                      tasks={queue}
+                      empty="The queue is empty. Type anywhere to add the first thing."
+                      onComplete={completeTask} onEdit={editTask} onOpen={handleOpenProject}
+                      listKey="short" onReorder={reorderTask} onFlag={setPriority}
+                    />
+                  )}
+                </div>
+                <div className="pane-foot">
+                  <AddTaskInput ref={shortAddRef} onAdd={(title) => addTask(title, "Short Term")} />
+                </div>
+              </div>
+
+              {openPane === "queue" && (
+                <div
+                  className={queueDrag === "projects" ? "queue-col is-over" : "queue-col"}
+                  onDragOver={(e) => {
+                    if (!e.dataTransfer.types.includes("x-list/short")) return;
+                    e.preventDefault(); e.dataTransfer.dropEffect = "move";
+                    if (queueDrag !== "projects") setQueueDrag("projects");
+                  }}
+                  onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setQueueDrag(null); }}
+                  onDrop={(e) => {
+                    setQueueDrag(null);
+                    if (!e.dataTransfer.types.includes("x-list/short")) return;
+                    e.preventDefault();
+                    const id = e.dataTransfer.getData("text/plain");
+                    if (id) moveTask(id, "Long Term");
+                  }}
+                >
+                  <header className="pane-head">
+                    <h2>Projects</h2>
+                    <div className="side">
+                      <span className="fig">{longTerm.length}</span>
+                      <ExpandButton name="the queue" open onToggle={() => togglePane("queue")} />
+                    </div>
+                  </header>
+                  <div className="pane-body">
+                    {longTerm.length === 0 ? (
+                      <p className="pane-empty">No projects yet. Drop a queue row here to keep it as one.</p>
+                    ) : longTerm.map(p => <ProjectRow key={p.id} project={p} onOpen={handleOpenProject} onMerge={mergeInto} />)}
+                  </div>
+                  <div className="pane-foot">
+                    <AddTaskInput onAdd={addProject} placeholder="New project" />
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
 
         {/* Today: the day's six, numbered, in a strip across the top beside
             Blake. The whole strip takes a dragged queue row, and it stays up
@@ -1839,88 +1964,6 @@ function Dashboard() {
               todayShown.map((a, i) => (
                 <ActionCard key={a.id} action={a} index={i} onOpen={() => setOpenActionId(a.id)} onToggleDone={(d) => toggleActionDone(a.id, d)} onReorder={reorderActions} />
               ))
-            )}
-          </div>
-        </section>
-
-        {/* The queue: one list, numbered from the top. Opened, it sits beside
-            the projects, and rows are filed either way by dragging. */}
-        <section className={openPane === "queue" ? "pane is-open" : "pane"} data-pane="queue" aria-label="Queue">
-          <div className="queue-cols">
-            <div
-              className={queueDrag === "queue" ? "queue-col queue-col--numbered is-over" : "queue-col queue-col--numbered"}
-              onDragOver={(e) => {
-                const t = e.dataTransfer.types;
-                if (!t.includes("x-today") && !t.includes("x-list/long")) return; // queue rows reorder among themselves
-                e.preventDefault(); e.dataTransfer.dropEffect = "move";
-                if (queueDrag !== "queue") setQueueDrag("queue");
-              }}
-              onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setQueueDrag(null); }}
-              onDrop={(e) => {
-                setQueueDrag(null);
-                const t = e.dataTransfer.types;
-                if (!t.includes("x-today") && !t.includes("x-list/long")) return;
-                e.preventDefault();
-                dropToQueue(e.dataTransfer.getData("text/plain"));
-              }}
-            >
-              <header className="pane-head">
-                <h2>Queue</h2>
-                <div className="side">
-                  <span className="fig">{queue.length}</span>
-                  {openPane !== "queue" && <ExpandButton name="the queue" open={false} onToggle={() => togglePane("queue")} />}
-                </div>
-              </header>
-              <div className="pane-body" onClick={(e) => { if (e.target === e.currentTarget) shortAddRef.current?.open(); }}>
-                {loading ? (
-                  Array.from({ length: 4 }).map((_, i) => <div key={i} className="task-row skeleton" aria-hidden />)
-                ) : (
-                  <TaskList
-                    tasks={queue}
-                    empty="The queue is empty. Type anywhere to add the first thing."
-                    onComplete={completeTask} onEdit={editTask} onOpen={handleOpenProject}
-                    listKey="short" onReorder={reorderTask} onFlag={setPriority}
-                  />
-                )}
-              </div>
-              <div className="pane-foot">
-                <AddTaskInput ref={shortAddRef} onAdd={(title) => addTask(title, "Short Term")} />
-              </div>
-            </div>
-
-            {openPane === "queue" && (
-              <div
-                className={queueDrag === "projects" ? "queue-col is-over" : "queue-col"}
-                onDragOver={(e) => {
-                  if (!e.dataTransfer.types.includes("x-list/short")) return;
-                  e.preventDefault(); e.dataTransfer.dropEffect = "move";
-                  if (queueDrag !== "projects") setQueueDrag("projects");
-                }}
-                onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setQueueDrag(null); }}
-                onDrop={(e) => {
-                  setQueueDrag(null);
-                  if (!e.dataTransfer.types.includes("x-list/short")) return;
-                  e.preventDefault();
-                  const id = e.dataTransfer.getData("text/plain");
-                  if (id) moveTask(id, "Long Term");
-                }}
-              >
-                <header className="pane-head">
-                  <h2>Projects</h2>
-                  <div className="side">
-                    <span className="fig">{longTerm.length}</span>
-                    <ExpandButton name="the queue" open onToggle={() => togglePane("queue")} />
-                  </div>
-                </header>
-                <div className="pane-body">
-                  {longTerm.length === 0 ? (
-                    <p className="pane-empty">No projects yet. Drop a queue row here to keep it as one.</p>
-                  ) : longTerm.map(p => <ProjectRow key={p.id} project={p} onOpen={handleOpenProject} onMerge={mergeInto} />)}
-                </div>
-                <div className="pane-foot">
-                  <AddTaskInput onAdd={addProject} placeholder="New project" />
-                </div>
-              </div>
             )}
           </div>
         </section>
