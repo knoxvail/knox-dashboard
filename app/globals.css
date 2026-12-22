@@ -268,24 +268,29 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .fader--line::-moz-range-thumb { background: var(--color-accent); }
 .fader--line:disabled { cursor: default; }
 
-/* The board. Down the left: Blake's box, the tallest there and always the same
-   height, so there is room for what lands in it; Today in a small one, as tall
-   as it needs; and the queue it is filled from. The map has the middle to itself
-   and the mail runs down the right. Any box opens to fill the board; the rest
-   step aside until it is put back. */
-.cc-main { flex: 1 1 0; display: grid; min-height: 0; grid-template-columns: 26rem minmax(0, 1fr) minmax(16rem, 21rem); grid-template-rows: 40% fit-content(27%) minmax(9rem, 1fr); }
-.cc-main > [data-pane="blake"], .cc-main > .cc-today, .cc-main > [data-pane="queue"] { grid-column: 1; border-right: 1px solid var(--rim-section); }
-.cc-main > [data-pane="blake"] { grid-row: 1; }
-.cc-main > .cc-today { grid-row: 2; border-top: 1px solid var(--rim-section); }
-.cc-main > [data-pane="queue"] { grid-row: 3; border-top: 1px solid var(--rim-section); }
-.cc-main > [data-pane="map"] { grid-column: 2; grid-row: 1 / -1; }
-.cc-main > [data-pane="mail"] { grid-column: 3; grid-row: 1 / -1; border-left: 1px solid var(--rim-section); }
+/* The board. Down the left, Blake's box and the queue share the column by what is
+   in them: his is only as tall as it needs, the queue takes the rest, and when
+   both are full they split what is left evenly. Today runs across the top beside
+   him, only as tall as it needs; the map and the mail start under it and go all
+   the way down. Any box opens to fill the board; the rest step aside until it is
+   put back.
+   Row one is Today's height and nobody else's: its ceiling of nothing keeps Blake,
+   who spans it, from stretching it, and the strip states its height, because an
+   automatic one would be cut to that ceiling. The map and the mail stay out of
+   the sums with their size contained. */
+.cc-main { flex: 1 1 0; display: grid; min-height: 0; grid-template-columns: 26rem minmax(0, 1fr) minmax(16rem, 21rem); grid-template-rows: minmax(auto, 0px) fit-content(100%) auto; }
+.cc-main > [data-pane="blake"] { grid-column: 1; grid-row: 1 / 3; border-right: 1px solid var(--rim-section); }
+.cc-main > .cc-today { grid-column: 2 / -1; grid-row: 1; border-bottom: 1px solid var(--rim-section); }
+.cc-main > [data-pane="queue"] { grid-column: 1; grid-row: 3; border-top: 1px solid var(--rim-section); border-right: 1px solid var(--rim-section); }
+.cc-main > [data-pane="map"] { grid-column: 2; grid-row: 2 / -1; contain: size; }
+.cc-main > [data-pane="mail"] { grid-column: 3; grid-row: 2 / -1; contain: size; border-left: 1px solid var(--rim-section); }
 .cc[data-open] .cc-main { grid-template-rows: minmax(0, 1fr); }
 .cc[data-open] .cc-main > :not(.is-open) { display: none; }
-.cc[data-open] .cc-main > .is-open { grid-column: 1 / -1; grid-row: 1 / -1; border: 0; }
-/* Today stays up beside the open queue, so a row can still be dragged into it */
-.cc[data-open="queue"] .cc-main > .cc-today { --pad: var(--space-lg); display: flex; grid-row: 1; border-top: 0; }
-.cc[data-open="queue"] .cc-main > .is-open { grid-column: 2 / -1; }
+.cc[data-open] .cc-main > .is-open { grid-column: 1 / -1; grid-row: 1 / -1; contain: none; border: 0; }
+/* Today stays up over the open queue, so a row can still be dragged into it */
+.cc[data-open="queue"] .cc-main { grid-template-rows: auto minmax(0, 1fr); }
+.cc[data-open="queue"] .cc-main > .cc-today { --pad: var(--space-lg); display: flex; grid-column: 1 / -1; grid-row: 1; border-top: 0; }
+.cc[data-open="queue"] .cc-main > .is-open { grid-row: 2; }
 
 .pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
 /* Its head is ruled off and a shade lighter. What it holds sits in boxes,
@@ -339,18 +344,39 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .today-card.is-dragging { opacity: 0.4; }
 .today-card[data-over="top"] { box-shadow: inset 0 2px 0 var(--color-accent); }
 .today-card[data-over="bottom"] { box-shadow: inset 0 -2px 0 var(--color-accent); }
+.today-card[data-over="left"] { box-shadow: inset 2px 0 0 var(--color-accent); }
+.today-card[data-over="right"] { box-shadow: inset -2px 0 0 var(--color-accent); }
 .today-card .n { align-self: stretch; padding-top: calc(var(--space-2xs) + 0.3rem); border-right: 1px solid var(--rim-item); text-align: center; font-family: var(--font-display); font-size: var(--text-md); line-height: 1.35; font-variant-numeric: lining-nums; color: var(--color-muted); }
 .today-card:first-child .n { color: var(--color-accent); }
 .cc-today:has(.today-card) ~ [data-pane="queue"] .task-row:first-of-type::before { color: var(--color-muted); }
 .today-card .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: calc(var(--space-2xs) * 2) var(--space-xs) calc(var(--space-2xs) * 2) calc(var(--space-xs) + var(--space-2xs)); font-size: var(--text-md); line-height: 1.35; color: var(--color-ink); overflow-wrap: anywhere; }
 .today-card > button { margin: var(--space-2xs) var(--space-2xs) 0 0; }
 .today-card.is-done .t { color: var(--color-muted); text-decoration: line-through; text-decoration-color: var(--color-muted-2); }
+/* On a wide board it is a strip: the title, then the items three across, and a
+   second row from the fourth on, so a long title has room. The cells are ruled
+   apart like the tabs above them; the outer lines run off the edge of the strip.
+   One row of single lines, or nothing yet, ends level with Blake's head. */
+@media (width > 75rem) and (height > 40rem) {
+  .cc-main > .cc-today { --row: calc(var(--pane-head-h) - 1px); flex-direction: row; height: max-content; }
+  .cc-today > .pane-head { align-items: flex-start; min-height: var(--row); border-right: 1px solid var(--glass-rim); border-bottom: 0; }
+  .cc-today > .pane-head > * { display: flex; align-items: center; min-height: var(--row); }
+  .cc-today-drop { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 0; margin: 0 -1px -1px 0; padding: 0; overflow: hidden; }
+  .cc-today-drop > .pane-empty { grid-column: 1 / -1; align-self: center; padding: 0 var(--pad); }
+  .cc-today-drop > .today-card { min-height: var(--pane-head-h); border-width: 0 1px 1px 0; }
+  .cc-today-drop > .today-card:not(:hover, .skeleton) { background-color: transparent; }
+  .cc-today-drop > .today-card:focus-visible { outline-offset: -3px; }
+  .today-card::after { inset: 0; }
+  .today-card .n { padding-top: calc((var(--row) - 1.35em) / 2 + 0.05rem); }
+  .today-card .t { margin-block: calc((var(--row) - 1.35em) / 2); }
+  .today-card > button { margin-top: calc((var(--row) - 30px) / 2); }
+}
 
 /* With a mouse a row's keys wait out of the way, so its text has the full
    width: they come up over the end of it with the pointer or the keyboard. One
    that is switched on keeps its place, and the other comes up beside it. */
 @media (hover: hover) {
   .js .task-row > .row-action, .js .today-card > .row-action { position: absolute; top: var(--space-2xs); right: var(--space-2xs); margin: 0; background-color: var(--color-paper-2); box-shadow: -6px 0 8px var(--color-paper-2); }
+  @media (width > 75rem) and (height > 40rem) { .js .today-card > .row-action { top: calc((var(--row) - 30px) / 2); } }
   .js .task-row > .row-action:nth-last-child(2), .js .task-row > .is-on ~ .row-action { right: calc(var(--space-2xs) * 2 + 30px); }
 }
 
@@ -565,15 +591,14 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
      mail beside them, the map under it all. It grows with its boxes, so the foot
      always comes after them. */
   .cc-main { flex: 1 0 auto; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .cc:not([data-open]) .cc-main { grid-template-rows: 20rem auto 26rem 28rem; }
-  .cc-main > [data-pane="blake"], .cc-main > .cc-today, .cc-main > [data-pane="queue"] { border-right: 0; }
-  .cc-main > .cc-today { max-height: 24rem; }
+  .cc:not([data-open]) .cc-main { grid-template-rows: fit-content(20rem) auto 26rem 28rem; }
+  .cc-main > [data-pane="blake"] { grid-row: 1; border-right: 0; }
+  .cc-main > .cc-today { grid-column: 1; grid-row: 2; max-height: 24rem; border-top: 1px solid var(--rim-section); border-bottom: 0; }
+  .cc-main > [data-pane="queue"] { grid-row: 3; border-right: 0; }
   .cc-main > [data-pane="map"] { grid-column: 1 / -1; grid-row: 4; border-top: 1px solid var(--rim-section); }
-  .cc-main > [data-pane="mail"] { grid-column: 2; grid-row: 1 / 4; contain: size; }
-  .cc[data-open] .cc-main > .is-open { contain: none; }
+  .cc-main > [data-pane="mail"] { grid-column: 2; grid-row: 1 / 4; }
   .cc[data-open="queue"] .cc-main { grid-template-rows: auto auto; }
-  .cc[data-open="queue"] .cc-main > .cc-today { grid-column: 1 / -1; }
-  .cc[data-open="queue"] .cc-main > .is-open { grid-column: 1 / -1; grid-row: 2; border-top: 1px solid var(--rim-section); }
+  .cc[data-open="queue"] .cc-main > .is-open { border-top: 1px solid var(--rim-section); }
   .cc[data-open] .cc-main > .is-open { height: max(30rem, 78dvh); }
   /* the opened player: the cover leaves the side 24rem, and the playlists run
      under them both, in whatever height is left */
@@ -617,7 +642,7 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .strip > .level { display: none; }
   /* one column, each box its own height */
   .cc-main { grid-template-columns: minmax(0, 1fr); }
-  .cc:not([data-open]) .cc-main { grid-template-rows: 20rem auto 26rem 28rem 24rem; }
+  .cc:not([data-open]) .cc-main { grid-template-rows: fit-content(20rem) auto 26rem 28rem 24rem; }
   .cc-main > [data-pane] { grid-column: 1; border-left: 0; }
   .cc-main > [data-pane="mail"] { grid-row: 5; border-top: 1px solid var(--rim-section); }
   .pane.is-open .queue-cols, .mail { grid-template-columns: minmax(0, 1fr); }
