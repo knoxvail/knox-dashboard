@@ -214,30 +214,38 @@ function Volume({ player, id, bare }: { player: Player; id: string; bare?: boole
   );
 }
 
-// In the strip. The cover and the track open the full player.
-export function StripPlayer({ player, onOpen }: { player: Player; onOpen: () => void }) {
-  const { now } = player;
-  if (!now) return null; // the first reading is on its way
-  if (!now.connected) {
-    return (
-      <section className="strip strip--off" aria-label="Music">
-        <p>Spotify is not connected.</p>
-        <a className="btn" href="/api/spotify/login">Connect Spotify</a>
-      </section>
-    );
-  }
+// The last page key, and what is playing on it. The key is the whole of the row
+// that is left: the controls lie on top of it, and a press anywhere else on it
+// opens Music. Opened, the player has all of this, so the name stays alone.
+export function StripPlayer({ player, open, onOpen }: { player: Player; open: boolean; onOpen: () => void }) {
+  const { now } = player; // null until the first reading is in
+  const on = !open && now?.connected ? now : null;
+  const off = !open && now && !now.connected;
   return (
-    <section className="strip" aria-label="Music">
-      <button type="button" className="what" onClick={onOpen} title="Open the music">
-        <Cover now={now} />
-        <span className="who">
-          <span className="t">{now.track || "Nothing playing"}</span>
-          {now.artist ? <span className="a">{now.artist}</span> : null}
-        </span>
+    <section className={off ? "strip strip--off" : "strip"} aria-label="Music">
+      <button type="button" className="what" aria-current={open ? "page" : undefined} aria-keyshortcuts="Alt+5" onClick={onOpen} title="Open Music (Alt 5)">
+        <span className="name">Music</span>
+        {on?.track ? <Cover now={on} /> : null}
+        {on ? (
+          <span className="who">
+            {on.track ? <span className="t">{on.track}</span> : <span className="a">Nothing playing</span>}
+            {on.track && on.artist ? <span className="a">{on.artist}</span> : null}
+          </span>
+        ) : null}
       </button>
-      <Transport player={player} />
-      <TrackBar player={player} />
-      <Volume player={player} id="strip-volume" bare />
+      {on ? (
+        <>
+          <Transport player={player} />
+          <TrackBar player={player} />
+          <Volume player={player} id="strip-volume" bare />
+        </>
+      ) : null}
+      {off ? (
+        <>
+          <p>Spotify is not connected.</p>
+          <a className="btn" href="/api/spotify/login">Connect Spotify</a>
+        </>
+      ) : null}
     </section>
   );
 }

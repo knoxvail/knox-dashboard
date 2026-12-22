@@ -124,6 +124,14 @@ kbd { font-family: var(--font-body); font-size: var(--text-sm); padding: 0 var(-
 .bank .btn::before { inset: -5px 0; }
 .bank .btn:hover, .bank .btn[aria-pressed="true"] { z-index: 1; }
 .bank .btn:focus-visible { z-index: 2; }
+/* their last cell: the volume of the one that is on. Short, and without its
+   mark, until the deck has the room. */
+.bank .level { width: 5rem; margin-left: -1px; padding: 0 var(--space-xs); border: 1px solid var(--glass-rim); }
+.bank .level label { display: none; }
+@media (min-width: 100rem) {
+  .bank .level { width: 10rem; }
+  .bank .level label { display: flex; }
+}
 .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .btn[aria-busy="true"] { cursor: progress; }
 .btn--primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); }
@@ -187,35 +195,45 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
   :root[data-titlebar="own"] .cc-deck { padding-right: calc(var(--pad) + var(--winkeys-w)); }
 }
 
-/* The strip under the deck: the views as numbered keys, the one showing
-   pressed in, then the player. */
-.cc-bar { --bar-h: 3.5rem; display: flex; align-items: stretch; min-height: var(--bar-h); border-bottom: 1px solid var(--rim-section); }
-.cc-nav { display: flex; flex-shrink: 0; min-width: 0; counter-reset: view -1; border-right: 1px solid var(--glass-rim); }
-.cc-nav button { counter-increment: view; display: inline-flex; align-items: center; gap: var(--space-xs); min-height: var(--bar-h); padding: 0 var(--space-md) 0 var(--space-sm); border: 0; border-right: 1px solid var(--glass-rim); background: none; color: var(--color-ink-2); font: 500 var(--text-sm)/1 var(--font-body); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
+/* The strip under the deck: a key for each page, the one showing pressed in.
+   The six are one size and take half the row. Music is the last of them, and
+   its key runs on to the end of it. */
+.cc-bar { --bar-h: 4rem; --tab: calc(100cqi / 12); container-type: inline-size; display: flex; align-items: stretch; min-height: var(--bar-h); border-bottom: 1px solid var(--rim-section); }
+.cc-nav { display: flex; flex-shrink: 0; min-width: 0; border-right: 1px solid var(--glass-rim); }
+.cc-nav button, .strip .name { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: var(--space-xs); width: var(--tab); min-width: max-content; min-height: var(--bar-h); padding: 0 var(--space-sm) 0 var(--space-md); color: var(--color-ink-2); font: 500 var(--text-md)/1 var(--font-body); white-space: nowrap; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
+.cc-nav button { border: 0; border-right: 1px solid var(--glass-rim); background: none; cursor: pointer; }
 .cc-nav button:last-child { border-right: 0; }
-.cc-nav button::before { content: counter(view); font-variant-numeric: tabular-nums lining-nums; color: var(--color-muted); }
 .cc-nav button:hover { background: var(--color-wash-2); color: var(--color-ink); }
 .cc-nav button:active { background: var(--color-wash-3); }
 .cc-nav button:focus-visible { outline-offset: -3px; }
-.cc-nav button[aria-current="page"] { background: var(--color-ink); color: var(--color-paper); }
-.cc-nav button[aria-current="page"]::before, .cc-nav button[aria-current="page"] .fig { color: color-mix(in oklab, var(--color-paper) 58%, var(--color-ink)); }
-.cc-nav .fig { font-size: var(--text-xs); }
+.cc-nav button[aria-current="page"], .strip .what[aria-current="page"] .name { background: var(--color-ink); color: var(--color-paper); }
+.cc-nav button[aria-current="page"] .fig { color: color-mix(in oklab, var(--color-paper) 58%, var(--color-ink)); }
+.cc-nav .fig { font-family: var(--font-display); font-size: inherit; font-weight: 400; }
+@media (min-width: 100rem) {
+  .cc-nav button, .strip .name { padding: 0 var(--space-md); font-size: var(--text-lg); }
+}
+@media (max-height: 50rem) { .cc-bar { --bar-h: 3.5rem; } }
 
-/* The player in the strip: the cover, what is on, the three keys, a line for
-   the place in the track and a short one for the volume. The cover and the name
-   open the full player. */
-.strip { flex: 1; display: grid; grid-template-columns: minmax(10rem, 1.4fr) auto minmax(5rem, 1fr) 6.5rem; align-items: center; gap: var(--space-lg); min-width: 0; padding-right: var(--pad); }
-.strip .what { align-self: stretch; display: flex; align-items: center; gap: var(--space-sm); min-width: 0; padding: 0 var(--space-xs) 0 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out); }
-.strip .what:hover { background: var(--color-wash-2); }
-.strip .what:active { background: var(--color-wash-3); }
+/* The Music key: its name, the cover and what is on, then, lying on top of it,
+   the three keys, a line for the place in the track and a short one for the
+   volume. It is as wide as the row under all of them, and lights up whole. */
+.strip { position: relative; isolation: isolate; flex: 1; display: grid; grid-template-columns: minmax(calc(var(--tab) + var(--bar-h) + 9rem), 2fr) auto minmax(5rem, 1fr) 6.5rem; align-items: center; gap: var(--space-lg); min-width: 0; padding-right: var(--pad); }
+.strip .what { align-self: stretch; display: flex; align-items: center; min-width: 0; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.strip .what:only-child { grid-column: 1 / -1; }
+.strip .what::before { content: ""; position: absolute; inset: 0; z-index: -1; transition: background-color var(--dur-micro) var(--ease-out); }
+.strip .what[aria-current]::before, .strip .what:not([aria-current]):hover::before { background: var(--color-wash-2); }
+.strip .what:not([aria-current]):active::before { background: var(--color-wash-3); }
+.strip .what:not([aria-current]):hover .name { color: var(--color-ink); }
 .strip .what:focus-visible { outline-offset: -3px; }
 .strip .cover { flex-shrink: 0; width: var(--bar-h); height: var(--bar-h); }
+.strip .cover + .who { margin-left: var(--space-sm); }
 .strip .who { display: grid; min-width: 0; line-height: 1.3; }
 .strip .t, .strip .a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .strip .t { font-size: var(--text-md); color: var(--color-ink); }
 .strip .a { font-size: var(--text-sm); color: var(--color-muted); }
 .strip .ctl { display: flex; }
 .strip--off { display: flex; justify-content: flex-end; gap: var(--space-sm); }
+.strip--off .what { margin-right: auto; }
 .strip--off p { margin: 0; max-width: none; font-size: var(--text-sm); color: var(--color-muted); }
 
 /* What slides: the place in the track and the volume. Both are real sliders,
@@ -519,7 +537,7 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .cc-clock { justify-self: end; }
   .cc-clock time { font-size: 3.5rem; }
   .cc-acts { grid-column: 1 / -1; flex-wrap: wrap; justify-content: flex-start; }
-  .cc-bar { flex-direction: column; }
+  .cc-bar { --tab: 20cqi; flex-direction: column; }
   .cc-nav { overflow-x: auto; scrollbar-width: none; border-right: 0; border-bottom: 1px solid var(--glass-rim); }
   .cc-today { max-height: none; }
   /* The same board in two columns, the map under them. It grows with its
@@ -551,9 +569,10 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .lists { height: auto; min-height: 0; max-height: 22rem; }
 }
 /* Wide enough for one row on the deck, but only just: with the sound keys there,
-   Refresh is down to its mark. */
-@media (min-width: 75.01rem) and (max-width: 86rem) {
+   Refresh is down to its mark and the keys sit closer around their words. */
+@media (min-width: 75.01rem) and (max-width: 89.99rem) {
   .bank ~ .btn .word { display: none; }
+  .bank .btn, .bank ~ .btn { padding: 0 var(--space-xs); }
 }
 @media (max-width: 48rem) {
   .cc-deck { grid-template-columns: minmax(0, 1fr); }
@@ -567,9 +586,9 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .cc-today-cards { grid-auto-flow: row; }
   .cc-today-drop { border-left: 0; border-top: 1px solid var(--glass-rim); }
   .today-card::after { inset: calc(var(--space-xs) / -2 - 1px) 0; }
+  .cc-nav button, .strip .name { gap: var(--space-2xs); padding: 0 var(--space-xs); font-size: var(--text-sm); }
   .strip { grid-template-columns: minmax(0, 1fr) auto; }
   .strip > .fader, .strip > .level { display: none; }
-  .strip--off { justify-content: space-between; padding-left: var(--pad); }
   /* one column, each box its own height */
   .cc-main { grid-template-columns: minmax(0, 1fr); }
   .cc:not([data-open]) .cc-main { grid-template-rows: 14rem 26rem 28rem 24rem; }
@@ -588,5 +607,5 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   :root[data-shell="desktop"] { --shell-slab: 100%; --shell-box: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .btn, .icon-btn, .field, .today-card, .task-row, .task-title, .mail-row, .mail-open, .list-row, .index-goal, .cc-nav button, .blake-row .t, .event-row .open, .strip .what, .keys button, .index-row { transition: none; }
+  .btn, .icon-btn, .field, .today-card, .task-row, .task-title, .mail-row, .mail-open, .list-row, .index-goal, .cc-nav button, .blake-row .t, .event-row .open, .strip .what::before, .strip .name, .keys button, .index-row { transition: none; }
 }

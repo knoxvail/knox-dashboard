@@ -44,10 +44,55 @@ function EmailRow({ email, current, onArchive, onOpen, onMakeTask }: {
 function mailDoc(html: string) {
   const C = canvasInk();
   const scheme = document.documentElement.dataset.theme === "paper" ? "light" : "dark";
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="${scheme}"><base target="_blank"><style>:root{color-scheme:${scheme};}html,body{background:transparent;color:${C.ink2};margin:0;padding:16px 24px;font-family:Segoe UI,system-ui,sans-serif;font-size:16px;line-height:1.55;word-break:break-word;}
+  // A dark logo with nothing behind it was drawn for a white page and is lost on
+  // this one, so every picture gets a hairline around its own shape.
+  const edge = `drop-shadow(0 0 .5px ${C.ink2})`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="${scheme}"><base target="_blank"><style>:root{color-scheme:${scheme};}html,body{background:transparent;color:${C.ink2};margin:0;padding:16px 24px;font-family:Segoe UI,system-ui,sans-serif;font-size:16px;line-height:1.55;word-break:break-word;}
 body *{color:${C.ink2} !important;background-color:transparent !important;background-image:none !important;}
 body a,body a *{color:${C.accent2} !important;}
-img{max-width:100%;height:auto;}table{max-width:100%!important;}blockquote{border-left:2px solid ${C.rule3};margin:0 0 0 4px;padding-left:12px;}pre{white-space:pre-wrap;}</style></head><body>${html}</body></html>`;
+img{max-width:100%;height:auto;filter:${edge} ${edge} ${edge};}table{max-width:100%!important;}blockquote{border-left:2px solid ${C.rule3};margin:0 0 0 4px;padding-left:12px;}pre{white-space:pre-wrap;}</style></head><body>${html}</body></html>`;
+}
+
+// A message's pictures travel beside it, and the frame, which has no way in to
+// this site, cannot ask for them. So they are fetched here and written into the
+// message: where its text places them, or at the end when it has no place for one.
+type Picture = { id: string; cid: string; name: string };
+
+async function pictureUrl(source: string, message: string, picture: string): Promise<string | null> {
+  try {
+    const res = await fetch(`/api/${source}?content=${encodeURIComponent(message)}&picture=${encodeURIComponent(picture)}`);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return await new Promise((done) => {
+      const reader = new FileReader();
+      reader.onload = () => done(String(reader.result));
+      reader.onerror = () => done(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch { return null; }
+}
+
+const plain = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+// `urls` is empty while the pictures are on their way: the text goes up without
+// them, and without the browser's mark for a broken one.
+function withPictures(html: string, text: string, pictures: Picture[], urls: (string | null)[]) {
+  const nameOf = (cid: string) => { try { return decodeURIComponent(cid).toLowerCase(); } catch { return cid.toLowerCase(); } };
+  const placed = new Set<Picture>();
+  const body = html.replace(/<img\b[^>]*>/gi, tag => {
+    const src = /\bsrc\s*=\s*(?:"\s*cid:([^"]*)"|'\s*cid:([^']*)'|cid:([^\s>]*))/i.exec(tag);
+    if (!src) return tag;
+    const name = nameOf((src[1] ?? src[2] ?? src[3]).replace(/&amp;/g, "&").trim());
+    const at = pictures.findIndex(p => p.cid && nameOf(p.cid) === name);
+    if (at >= 0) placed.add(pictures[at]);
+    return at >= 0 && urls[at] ? tag.replace(src[0], () => `src="${urls[at]}"`) : "";
+  });
+  const rest = pictures.filter(p => !placed.has(p));
+  const shown = rest.flatMap(p => { const url = urls[pictures.indexOf(p)]; return url ? [`<p><img src="${url}" alt="${plain(p.name)}"></p>`] : []; });
+  const lost = urls.length ? [...placed, ...rest].filter(p => !urls[pictures.indexOf(p)]).length : 0;
+  const note = lost ? `<p>${lost === 1 ? "One picture" : `${lost} pictures`} did not load. Open the message in Gmail to see ${lost === 1 ? "it" : "them"}.</p>` : "";
+  if (!html.trim()) return shown.length || note ? `<div style="white-space:pre-wrap">${plain(text)}</div>${shown.join("")}${note}` : "";
+  return body + shown.join("") + note;
 }
 
 // One message, read in place: its head, its body, and a reply box under it.
@@ -64,7 +109,19 @@ function MailRead({ source, email }: { source: "gmail" | "zoho"; email: Email })
     setState({ loading: true, err: false });
     fetch(`/api/${source}?content=${encodeURIComponent(email.id)}`)
       .then(r => (r.ok ? r.json() : Promise.reject()))
-      .then(d => { if (!cancel) setState({ loading: false, err: false, html: d.html, text: d.text, link: d.link }); })
+      .then(async d => {
+        const pictures: Picture[] = Array.isArray(d.pictures) ? d.pictures : [];
+        const show = (urls: (string | null)[]) => {
+          if (!cancel) setState({ loading: false, err: false, html: withPictures(d.html || "", d.text || "", pictures, urls), text: d.text, link: d.link });
+        };
+        if (cancel || !pictures.length) return show([]);
+        // They are in within a moment as a rule, and the message goes up whole.
+        // When they take longer the text goes first and they follow.
+        const all = Promise.all(pictures.map(p => pictureUrl(source, email.id, p.id)));
+        const soon = await Promise.race([all, new Promise<null>(r => setTimeout(() => r(null), 1200))]);
+        show(soon || []);
+        if (!soon) show(await all);
+      })
       .catch(() => { if (!cancel) setState({ loading: false, err: true }); });
     return () => { cancel = true; };
   }, [source, email.id]);
