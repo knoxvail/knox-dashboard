@@ -32,7 +32,7 @@ export function buildBoardDigest(args: {
   if (args.clients.length) lines.push("CLIENTS: " + args.clients.slice(0, 10).map(c => t(c.title, 50)).join("; "));
   if (args.goals.length) {
     lines.push("BIG GOALS:");
-    args.goals.forEach(g => lines.push(`- ${t(g.title, 60)}: ${g.percent}%${g.notes ? ` (${t(g.notes, 110)})` : ""}`));
+    args.goals.forEach(g => lines.push(`- ${t(g.title, 60)}${g.finish ? `, done when: ${t(g.finish, 140)}` : ""}${g.notes ? ` (${t(g.notes, 110)})` : ""}`));
   }
   if (args.brief) lines.push("HOW IT FITS TOGETHER: " + t(args.brief, 400));
   const blakeAsks = (args.blake || []).filter(b => !b.done && b.side !== "K");

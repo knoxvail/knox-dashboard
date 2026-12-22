@@ -853,29 +853,26 @@ function Dashboard() {
     await fetchTasks();
   };
 
-  // Nudge a goal's percent by hand (the bar in the goals window is clickable).
-  // useCallback so the memoized map isn't re-rendered by the 1 Hz clock tick.
-  const setGoalPercent = useCallback(async (id: string, percent: number) => {
+  // What finished means for a goal, in Knox's own words. Nothing on the board
+  // changes until it is stored; if it isn't, his words stay in the box.
+  const saveGoalFinish = useCallback(async (id: string, finish: string) => {
     const g = goals.find(x => x.id === id);
-    if (!g) return;
-    const pct = Math.max(0, Math.min(100, Math.round(percent)));
-    const prev = g.percent;
-    if (pct === prev) return;
-    setGoals(cur => cur.map(x => (x.id === id ? { ...x, percent: pct } : x)));
-    try {
-      const res = await fetch("/api/notion", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "setGoalPercent", id, percent: pct }),
-      });
-      if (!res.ok) { setGoals(cur => cur.map(x => (x.id === id ? { ...x, percent: prev } : x))); toast("Couldn’t save progress. Nothing changed"); return; }
-      pushUndo(`set “${undoClip(g.title)}” to ${pct}%`, async () => {
-        setGoals(cur => cur.map(x => (x.id === id ? { ...x, percent: prev } : x)));
-        await fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "setGoalPercent", id, percent: prev }) }).catch(() => {});
-      });
-    } catch {
-      setGoals(cur => cur.map(x => (x.id === id ? { ...x, percent: prev } : x)));
-      toast("Couldn’t save progress. Nothing changed");
-    }
+    if (!g) return false;
+    const prev = g.finish || "";
+    const send = async (text: string) => {
+      try {
+        const res = await fetch("/api/notion", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "setScratch", id, scratch: text }),
+        });
+        if (!res.ok) return false;
+      } catch { return false; }
+      setGoals(cur => cur.map(x => (x.id === id ? { ...x, finish: text } : x)));
+      return true;
+    };
+    if (!(await send(finish))) { toast("Couldn’t save that line. It is still in the box, try again"); return false; }
+    pushUndo(`edit when “${undoClip(g.title)}” is done`, async () => { await send(prev); });
+    return true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goals, toast, pushUndo]);
 
@@ -1974,7 +1971,7 @@ function Dashboard() {
           goals={goals} projects={longTerm} actions={actions}
           loading={loading} vault={vault}
           onOpenProject={handleOpenProject} onOpenAction={handleOpenAction}
-          onSetPercent={setGoalPercent} onAddProject={addProject}
+          onSaveFinish={saveGoalFinish} onAddProject={addProject}
           onFile={mergeInto} onStore={(id) => moveTask(id, "Long Term")}
           onToQueue={(id) => moveTask(id, "Short Term")} onExtract={extractChecklistItem}
         />

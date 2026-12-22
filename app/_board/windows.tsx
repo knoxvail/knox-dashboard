@@ -610,14 +610,9 @@ export function ProjectModal({ project, list, onClose, onAddItem, onDeleteItem, 
                       aria-label={copied ? "Copied the checklist" : "Copy the checklist"} title="Copies the project name and every step">
                       {copied ? <>Copied<CheckIcon size={11} /></> : "Copy"}
                     </button>
-                    {total > 0 && <span className="proj-count" title="Steps done">{done}/{total}</span>}
+                    {total > 0 && <span className="proj-count" title="Steps checked">{done}/{total}</span>}
                   </span>
                 </div>
-                {total > 0 && (
-                  <div className="meter meter--ticks proj-meter" role="progressbar" aria-label="Steps done" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
-                    <i style={{ transform: `scaleX(${done / total})` }} />
-                  </div>
-                )}
 
                 <div className="win-list proj-rows">
                   {total === 0 ? (
