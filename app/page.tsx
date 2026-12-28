@@ -302,12 +302,13 @@ const byOrder = (a: { order?: number | null }, b: { order?: number | null }) => 
 const byClient = (a: Task, b: Task) => (b.rating ?? 0) - (a.rating ?? 0) || byOrder(a, b);
 
 // One item of Today, which holds up to six. Finishing an item does not remove
-// it: it crosses out in place and stays clickable so the plan is still
-// readable, and the check toggles back off. Deliberately spare: number, title,
-// and a mark when a plan is waiting. The why and the links live inside the
-// plan window.
-function ActionCard({ action, index, onOpen, onToggleDone, onReorder, onFlag }: {
-  action: ActionItem; index: number; onOpen: () => void; onToggleDone: (done: boolean) => void; onFlag: () => void;
+// it: it steps back in place (a check where its number was, the title
+// muted) and stays clickable so the plan is still readable; the check on
+// hover reopens it. The next unfinished item carries the accent. Deliberately
+// spare: number, title, and a mark at the end when a plan is waiting. The why
+// and the links live inside the plan window.
+function ActionCard({ action, index, next, onOpen, onToggleDone, onReorder, onFlag }: {
+  action: ActionItem; index: number; next: boolean; onOpen: () => void; onToggleDone: (done: boolean) => void; onFlag: () => void;
   onReorder?: (draggedId: string, targetId: string, placeBefore: boolean) => void;
 }) {
   const [overSide, setOverSide] = useState<null | "left" | "right" | "top" | "bottom">(null); // where a dragged card would land
@@ -316,7 +317,7 @@ function ActionCard({ action, index, onOpen, onToggleDone, onReorder, onFlag }: 
   return (
     <div
       role="button" tabIndex={0}
-      className={done ? "reveal-row today-card is-done" : "reveal-row today-card"}
+      className={"reveal-row today-card" + (done ? " is-done" : "") + (next ? " is-next" : "")}
       data-over={overSide ?? undefined}
       draggable={!action.id.startsWith("temp-")}
       onDragStart={(e) => {
@@ -348,17 +349,16 @@ function ActionCard({ action, index, onOpen, onToggleDone, onReorder, onFlag }: 
       onClick={(e) => { if (dragging.current) return; if (e.shiftKey) onFlag(); else onOpen(); }}
       onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(); } }}
     >
-      <span className="n">{String(index + 1).padStart(2, "0")}</span>
+      <span className="n">{done ? <><CheckIcon /><span className="vh">Done</span></> : String(index + 1).padStart(2, "0")}</span>
       <span className="t">
-        {action.plan?.trim() ? <span className="note-mark" role="img" aria-label="Has a plan" title="Has a plan" /> : null}
         {action.priority && <Star />}
         {action.title}
+        {action.plan?.trim() ? <span className="note-mark" role="img" aria-label="Has a plan" title="Has a plan" /> : null}
       </span>
       <button
         type="button"
-        // once finished the check stays visible, so it is plain what
-        // happened and the item can be reopened with one click
-        className={done ? "icon-btn icon-btn--on" : "row-action icon-btn"}
+        // shows on hover and focus: finishes an open item, reopens a done one
+        className="row-action icon-btn"
         aria-label={done ? `Reopen "${action.title}"` : `Finish "${action.title}"`}
         aria-pressed={done}
         onClick={(e) => { e.stopPropagation(); onToggleDone(!done); }}
@@ -1861,6 +1861,10 @@ function Dashboard() {
   // Today shows six, full stop. Anything tagged beyond six stays off the board
   // (the header shows the surplus count so over-tagging is visible).
   const todayShown = actions.slice(0, 6);
+  const todayLeft = todayShown.filter(a => !a.done).length;
+  const todayNext = todayShown.findIndex(a => !a.done);
+  // Clear sweeps every finished row tagged for Today, shown or not
+  const todayDoneCount = actions.filter(a => a.done).length;
   const shownVerse = allVerses[verseIndex] || verse;
 
   return (
@@ -2020,21 +2024,27 @@ function Dashboard() {
             if (id) moveTaskToToday(id);
           }}
         >
-          <header className="pane-head">
+          {/* the head says what is left, and offers to clear what is done;
+              on the wide board the clear sits on its own line under the title */}
+          <header className="pane-head today-head">
             <h2>Today</h2>
             <div className="side">
-              {actions.some(a => a.done) && (
+              {todayDoneCount > 0 && (
                 <button
                   type="button"
-                  className="btn btn--bare"
+                  className="btn today-clear"
                   onClick={clearToday}
-                  aria-label="Clear finished"
                   title="Finished items leave the board. Nothing is pulled in: Today only shows what is tagged in Notion"
-                >Clear</button>
+                >Clear {todayDoneCount} done</button>
               )}
-              {actions.length > 6
-                ? <span className="fig" title={`${actions.length} rows are tagged for Today; the board shows six`}>6/{actions.length}</span>
-                : actions.length > 0 ? <span className="fig">{actions.length}</span> : null}
+              {actions.length > 0 && (
+                <span className="today-count" title={actions.length > 6 ? `${actions.length} rows are tagged for Today; the board shows six` : undefined}>
+                  {todayLeft > 0
+                    ? <><span className="fig">{todayLeft}</span><span className="unit">left</span></>
+                    : <span className="unit">All done</span>}
+                  {actions.length > 6 && <span className="over">6/{actions.length}</span>}
+                </span>
+              )}
             </div>
           </header>
           <div className="pane-body cc-today-drop">
@@ -2044,7 +2054,7 @@ function Dashboard() {
               <p className="pane-empty">Nothing yet. Drag a row here from the queue.</p>
             ) : (
               todayShown.map((a, i) => (
-                <ActionCard key={a.id} action={a} index={i} onOpen={() => setOpenActionId(a.id)} onToggleDone={(d) => toggleActionDone(a.id, d)} onReorder={reorderActions} onFlag={() => flagOnMap([a.id], !a.priority, a.title)} />
+                <ActionCard key={a.id} action={a} index={i} next={i === todayNext} onOpen={() => setOpenActionId(a.id)} onToggleDone={(d) => toggleActionDone(a.id, d)} onReorder={reorderActions} onFlag={() => flagOnMap([a.id], !a.priority, a.title)} />
               ))
             )}
           </div>
