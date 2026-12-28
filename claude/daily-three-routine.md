@@ -111,10 +111,11 @@ state. If nothing moved, leave the number alone. Never nudge a percent without
 something concrete behind it, and never move one backward without saying why in
 Notes.
 
-Rows with Dashboard = "Blake" are Knox's dad's list, added from his own app
-(kmvtesting.vercel.app/blake). They are not Knox's tasks. Never pick one for
-the daily three, never tag, rename, move, or clear one. Leave them alone.
-That includes the row named "Files from Knox", which only holds files.
+Rows with Dashboard = "Blake" are the Bucket, the files, links and notes Knox
+and his dad share (kmvtesting.vercel.app/blake and the dashboard's Bucket
+box). They are not Knox's tasks. Never pick one for the daily three, never
+tag, rename, move, archive, or clear one. Leave them alone. That includes the
+old row named "Files from Knox", which only holds files.
 
 One more row to leave alone: "HC Census Log" (Dashboard = "Census", Status
 Complete). It is not a task. It holds the Health Center census database that

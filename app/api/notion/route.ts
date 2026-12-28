@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isFilesHolder, listFiles } from "../blake/shared";
+import { isFilesHolder } from "../blake/shared";
 
 export const revalidate = 0;
 export const maxDuration = 60; // a mark can cover the whole map, and Notion takes the rows a few at a time
@@ -145,28 +145,16 @@ export async function GET() {
     // the daily one-liner on how everything fits together (Type = "Brief"),
     // rewritten by the morning routine; the banner renders it verbatim
     let brief = "";
-    // Blake's list (Dashboard = "Blake"): his dad's items, added from the app
-    // at kmvtesting.vercel.app/blake/. Routed first so they never land in
-    // Knox's own buckets whatever their Status or Type.
-    const blake: { id: string; title: string; notes: string; done: boolean; response: string; side: "B" | "K"; created: string }[] = [];
-    // the "Files from Knox" holder page (Type = "Files"); its blocks are the
-    // files Knox dropped for Blake, counted for the column's footer
-    let blakeHolderId: string | null = null;
 
     (data.results || []).forEach((page: any) => {
       const titleProp = Object.values(page.properties).find((p: any) => p.type === "title") as any;
       const title = titleProp?.title?.map((t: any) => t.plain_text).join("") || "";
       if (!title) return;
 
-      if ((page.properties as any)["Dashboard"]?.select?.name === "Blake") {
-        if (isFilesHolder(page)) { blakeHolderId = page.id; return; }
-        const st = (Object.values(page.properties).find((p: any) => p.type === "status") as any)?.status?.name || "";
-        const bnotes = ((page.properties as any)["Notes"]?.rich_text || []).map((t: any) => t.plain_text).join("");
-        const bresp = ((page.properties as any)["Response"]?.rich_text || []).map((t: any) => t.plain_text).join("");
-        const bside = (page.properties as any)["Side"]?.select?.name === "K" ? "K" : "B";
-        blake.push({ id: page.id, title, notes: bnotes, done: st === "Complete", response: bresp, side: bside, created: page.created_time || "" });
-        return;
-      }
+      // the bucket Knox shares with Blake (Dashboard = "Blake") has its own
+      // route, /api/blake; its rows, and the old files holder page, never
+      // land in Knox's own buckets whatever their Status or Type
+      if ((page.properties as any)["Dashboard"]?.select?.name === "Blake" || isFilesHolder(page)) return;
 
       // manual-reorder position (null until the user drags something) + notes
       const order = (page.properties as any)["Order"]?.number ?? null;
@@ -223,12 +211,8 @@ export async function GET() {
       Promise.all(actionPages.map(async (a) => ({ ...a, plan: await fetchPlan(token, a.id) }))),
     ]);
 
-    let blakeFiles = 0;
-    if (blakeHolderId) {
-      try { blakeFiles = (await listFiles(token, blakeHolderId)).length; } catch {}
-    }
 
-    return NextResponse.json({ shortTerm: shortTermFull, longTerm: longTermFull, clients, actions, goals: goals.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity)), brief, blake, blakeFiles });
+    return NextResponse.json({ shortTerm: shortTermFull, longTerm: longTermFull, clients, actions, goals: goals.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity)), brief });
   } catch {
     return NextResponse.json({ error: "Could not read the board" }, { status: 500 });
   }

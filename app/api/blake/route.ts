@@ -1,12 +1,17 @@
-import { NOTION, json, preflight, notionHeaders, richText, rowFromPage, queryBlake, listPageFiles, ensureBlakeFields, type Side } from "./shared";
+import {
+  NOTION, STANDIN, json, preflight, notionHeaders, richText, bucketPages, pageFiles, itemFromPage,
+  isBucketPage, readAdd, rowTitle, isImageType, linkName, type BucketItem,
+} from "./shared";
+import { isStandinUrl, standinAdd, standinList, standinReset, standinSetTrashed } from "./standin";
 
-// Blake's list, both directions. Rows live in the same tasks database as
-// everything else, marked Dashboard = "Blake" so they stay out of Knox's
-// buckets; Side says who asked (B = Blake, K = Knox). The static app at
-// kmvtesting.vercel.app/blake/ talks to this route cross-origin, so every
-// response carries CORS headers for that origin (and localhost while
-// developing). Loose files Knox drops live under /api/blake/files, and the
-// weekly sweep of finished items is /api/blake/sweep.
+// The bucket, for Knox's board and Blake's page (kmvtesting.vercel.app/blake/
+// calls it cross-origin, so every answer carries CORS headers).
+//   GET                                   -> { items }  newest first
+//   POST { action: "add", by, note?, files?, links? } -> { item }
+//   POST { action: "remove", id }         -> { ok }  to Notion's trash
+//   POST { action: "restore", id }        -> { ok }  back out of the trash
+// Files are uploaded straight to the Blob store first (see ./blob), then
+// named here by their Blob URL. /version is the cheap poll.
 
 export const revalidate = 0;
 
@@ -15,127 +20,107 @@ export async function OPTIONS(req: Request) {
 }
 
 export async function GET(req: Request) {
+  if (STANDIN) return json(req, { items: await standinList(new URL(req.url).origin), standin: true });
   const token = process.env.NOTION_TOKEN;
   const dbId = process.env.NOTION_DB_ID;
   if (!token || !dbId) return json(req, { error: "not configured" }, 500);
   try {
-    // each item carries its attachments both ways, so his page can show what
-    // was sent and what came back; a failed listing degrades to empty lists
-    const rows = await queryBlake(token, dbId);
-    const items = await Promise.all(rows.map(async (r) => {
-      try {
-        const pf = await listPageFiles(token, r.id);
-        return { ...r, files: pf.files, responseFiles: pf.responseFiles };
-      } catch {
-        return { ...r, files: [], responseFiles: [] };
-      }
+    const pages = await bucketPages(token, dbId);
+    // a failed block listing leaves that item without its files rather than
+    // failing the whole bucket
+    const items = await Promise.all(pages.map(async (p) => {
+      let files: BucketItem["files"] = [];
+      try { files = await pageFiles(token, p.id); } catch {}
+      return itemFromPage(p, files);
     }));
-    return json(req, { items });
+    return json(req, { items: items.filter(Boolean) });
   } catch (e) {
-    console.error("blake GET", e);
+    console.error("bucket GET", e);
     return json(req, { error: "notion" }, 502);
   }
 }
 
 export async function POST(req: Request) {
-  const token = process.env.NOTION_TOKEN;
-  const dbId = process.env.NOTION_DB_ID;
-  if (!token || !dbId) return json(req, { error: "not configured" }, 500);
-
   let body: any;
   try { body = await req.json(); } catch { return json(req, { error: "bad json" }, 400); }
   const action = body?.action;
+  const base = new URL(req.url).origin;
 
-  try {
-    // a new ask, from either side
-    if (action === "add") {
-      const title = String(body.title || "").trim().slice(0, 200);
-      const notes = String(body.notes || "").trim().slice(0, 4000);
-      const side: Side = body.side === "K" ? "K" : "B";
-      if (!title) return json(req, { error: "title required" }, 400);
-      await ensureBlakeFields(token, dbId);
-      // the description goes in the page body (no length cap there) and the
-      // first stretch of it into Notes so the dashboard can show a one-liner
-      const children = notes
-        ? notes.split(/\n+/).filter(Boolean).map((line) => ({
-            object: "block", type: "paragraph", paragraph: { rich_text: richText(line) },
-          }))
-        : [];
+  if (action === "add") {
+    const input = readAdd(body, (u) => STANDIN && isStandinUrl(u));
+    if (typeof input === "string") return json(req, { error: input }, 400);
+    if (STANDIN) return json(req, { item: await standinAdd(input, base) });
+
+    const token = process.env.NOTION_TOKEN;
+    const dbId = process.env.NOTION_DB_ID;
+    if (!token || !dbId) return json(req, { error: "not configured" }, 500);
+    const names = [...input.files.map((f) => f.name), ...input.links.map(linkName)];
+    const children = [
+      ...input.files.map((f) => isImageType(f.contentType)
+        ? { object: "block", type: "image", image: { type: "external", external: { url: f.url }, caption: richText(f.name) } }
+        : { object: "block", type: "file", file: { type: "external", external: { url: f.url }, caption: richText(f.name) } }),
+      ...input.links.map((l) => ({ object: "block", type: "bookmark", bookmark: { url: l } })),
+    ];
+    try {
       const r = await fetch(`${NOTION}/pages`, {
         method: "POST",
         headers: notionHeaders(token),
         body: JSON.stringify({
           parent: { database_id: dbId },
           properties: {
-            Name: { title: [{ text: { content: title } }] },
+            Name: { title: [{ text: { content: rowTitle(input.note, names) } }] },
             Dashboard: { select: { name: "Blake" } },
-            Side: { select: { name: side } },
+            Side: { select: { name: input.by } },
             Status: { status: { name: "Short Term" } },
-            ...(notes ? { Notes: { rich_text: richText(notes.slice(0, 1900)) } } : {}),
+            ...(input.note ? { Notes: { rich_text: richText(input.note) } } : {}),
           },
           children,
         }),
       });
-      const d = await r.json();
-      if (!r.ok) return json(req, { error: d?.message || "notion" }, r.status);
-      return json(req, { item: rowFromPage(d) });
+      const page = await r.json();
+      if (!r.ok) return json(req, { error: page?.message || "notion" }, r.status);
+      // read the blocks back so the ids and names match what a GET returns
+      let files: BucketItem["files"] = [];
+      try { files = await pageFiles(token, page.id); } catch {}
+      return json(req, { item: itemFromPage(page, files) });
+    } catch (e) {
+      console.error("bucket add", e);
+      return json(req, { error: "add failed" }, 502);
     }
-
-    if (action === "toggle") {
-      const id = String(body.id || "");
-      if (!id) return json(req, { error: "id required" }, 400);
-      const r = await fetch(`${NOTION}/pages/${id}`, {
-        method: "PATCH",
-        headers: notionHeaders(token),
-        body: JSON.stringify({ properties: { Status: { status: { name: body.done ? "Complete" : "Short Term" } } } }),
-      });
-      if (!r.ok) return json(req, { error: (await r.json())?.message || "notion" }, r.status);
-      return json(req, { ok: true });
-    }
-
-    // the other side answers an ask: a written reply (kept in the Response
-    // property) and the row goes Complete. Reply files come separately
-    // through /api/blake/upload with section=response and by=B|K.
-    if (action === "respond") {
-      const id = String(body.id || "");
-      if (!id) return json(req, { error: "id required" }, 400);
-      const text = String(body.text || "").trim().slice(0, 1900);
-      await ensureBlakeFields(token, dbId);
-      const r = await fetch(`${NOTION}/pages/${id}`, {
-        method: "PATCH",
-        headers: notionHeaders(token),
-        body: JSON.stringify({ properties: {
-          Response: { rich_text: text ? richText(text) : [] },
-          Status: { status: { name: "Complete" } },
-        } }),
-      });
-      if (!r.ok) return json(req, { error: (await r.json())?.message || "notion" }, r.status);
-      return json(req, { ok: true, response: text });
-    }
-
-    if (action === "remove") {
-      const id = String(body.id || "");
-      if (!id) return json(req, { error: "id required" }, 400);
-      const r = await fetch(`${NOTION}/pages/${id}`, {
-        method: "PATCH",
-        headers: notionHeaders(token),
-        body: JSON.stringify({ archived: true }),
-      });
-      if (!r.ok) return json(req, { error: (await r.json())?.message || "notion" }, r.status);
-      return json(req, { ok: true });
-    }
-
-    if (action === "clearDone") {
-      const done = (await queryBlake(token, dbId)).filter((r) => r.done);
-      await Promise.all(done.map((r) =>
-        fetch(`${NOTION}/pages/${r.id}`, { method: "PATCH", headers: notionHeaders(token), body: JSON.stringify({ archived: true }) })
-      ));
-      return json(req, { ok: true, cleared: done.length });
-    }
-
-    return json(req, { error: "unknown action" }, 400);
-  } catch (e) {
-    console.error("blake POST", e);
-    return json(req, { error: "notion" }, 502);
   }
+
+  if (action === "remove" || action === "restore") {
+    const id = String(body?.id || "");
+    if (!/^[0-9a-f-]{32,36}$/i.test(id)) return json(req, { error: "id required" }, 400);
+    const trashed = action === "remove";
+    if (STANDIN) {
+      return (await standinSetTrashed(id, trashed)) ? json(req, { ok: true }) : json(req, { error: "not in the bucket" }, 404);
+    }
+    const token = process.env.NOTION_TOKEN;
+    if (!token) return json(req, { error: "not configured" }, 500);
+    try {
+      // only a bucket row can be moved, never any other page in the database
+      const look = await fetch(`${NOTION}/pages/${id}`, { headers: notionHeaders(token), cache: "no-store" });
+      const page = await look.json();
+      if (!look.ok || !isBucketPage(page)) return json(req, { error: "not in the bucket" }, 404);
+      const r = await fetch(`${NOTION}/pages/${id}`, {
+        method: "PATCH",
+        headers: notionHeaders(token),
+        body: JSON.stringify({ archived: trashed }),
+      });
+      if (!r.ok) return json(req, { error: (await r.json())?.message || "notion" }, r.status);
+      return json(req, { ok: true });
+    } catch (e) {
+      console.error("bucket move", e);
+      return json(req, { error: "notion" }, 502);
+    }
+  }
+
+  // local testing only: back to the sample items
+  if (action === "standin-reset" && STANDIN) {
+    await standinReset();
+    return json(req, { ok: true });
+  }
+
+  return json(req, { error: "unknown action" }, 400);
 }

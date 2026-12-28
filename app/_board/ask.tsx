@@ -3,14 +3,14 @@
 import { useEffect, useState, useRef, memo } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./kit";
-import type { Task, Project, ActionItem, Goal, BlakeItem } from "./kit";
+import type { Task, Project, ActionItem, Goal, BucketItem } from "./kit";
 
 // A compact live snapshot of the board that rides along with every ask-box
 // question, so answers know what's actually on the plate right now. Same
 // Notion state the morning Cowork run works from, read at ask time.
 export function buildBoardDigest(args: {
   actions: ActionItem[]; shortTerm: Project[]; longTerm: Project[];
-  clients: Task[]; goals: Goal[]; brief: string; blake?: BlakeItem[];
+  clients: Task[]; goals: Goal[]; brief: string; bucket?: BucketItem[];
 }): string {
   const t = (s: string, n = 90) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
   const lines: string[] = [];
@@ -35,10 +35,10 @@ export function buildBoardDigest(args: {
     args.goals.forEach(g => lines.push(`- ${t(g.title, 60)}${g.finish ? `, done when: ${t(g.finish, 140)}` : ""}${g.notes ? ` (${t(g.notes, 110)})` : ""}`));
   }
   if (args.brief) lines.push("HOW IT FITS TOGETHER: " + t(args.brief, 400));
-  const blakeAsks = (args.blake || []).filter(b => !b.done && b.side !== "K");
-  const knoxAsks = (args.blake || []).filter(b => !b.done && b.side === "K");
-  if (blakeAsks.length) lines.push("BLAKE (his dad) ASKED KNOX FOR: " + blakeAsks.slice(0, 10).map(b => t(b.title, 60)).join("; "));
-  if (knoxAsks.length) lines.push("KNOX IS WAITING ON BLAKE FOR: " + knoxAsks.slice(0, 10).map(b => t(b.title, 60)).join("; "));
+  const fromBlake = (args.bucket || []).filter(b => b.by === "B").slice(0, 10)
+    .map(b => t((b.note || b.files.map(f => f.name).join(", ")).replace(/\s+/g, " ").trim(), 60))
+    .filter(Boolean);
+  if (fromBlake.length) lines.push("IN THE BUCKET FROM BLAKE (his dad), NEWEST FIRST: " + fromBlake.join("; "));
   return lines.join("\n").slice(0, 5500);
 }
 

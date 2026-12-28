@@ -1,6 +1,7 @@
-import { NOTION, json, preflight, notionHeaders } from "../shared";
+import { NOTION, STANDIN, json, preflight, notionHeaders } from "../shared";
+import { standinVersion } from "../standin";
 
-// A cheap fingerprint of Blake's rows for both pages to poll: row ids and
+// A cheap fingerprint of the bucket's rows for both pages to poll: row ids and
 // their last-edited times (Notion bumps a page's time when its blocks
 // change, so attachments count too). One Notion query, no block listings.
 // When the value changes, the caller pulls the full data.
@@ -12,6 +13,7 @@ export async function OPTIONS(req: Request) {
 }
 
 export async function GET(req: Request) {
+  if (STANDIN) return json(req, { v: await standinVersion() });
   const token = process.env.NOTION_TOKEN;
   const dbId = process.env.NOTION_DB_ID;
   if (!token || !dbId) return json(req, { error: "not configured" }, 500);
