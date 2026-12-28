@@ -3,7 +3,8 @@
 import { useEffect, useState, useCallback, useRef, forwardRef, useImperativeHandle } from "react";
 import { CheckIcon, DoneButton, ExpandButton, Icon, PANES, Star, htmlToText, isTextField, onLocalDay, readBoardCache, readVault, writeBoardCache } from "./_board/kit";
 import type { ActionItem, BlakeItem, ChecklistItem, Email, Goal, PaneKey, Project, SavedLink, Task, Verse } from "./_board/kit";
-import { DeckClock, DeckDate } from "./_board/clock";
+import { DeckClock } from "./_board/clock";
+import { DeckLeft, DeckRight } from "./_board/deck";
 import { MailPane, type MailState } from "./_board/mail";
 import { CalendarPane, eventNote, useCalendar, type CalEvent } from "./_board/calendar";
 import { MapStage } from "./_board/map";
@@ -1865,20 +1866,21 @@ function Dashboard() {
 
   return (
     <div className="cc" data-open={openPane ?? undefined}>
-      {/* The deck: the date, the clock and the quiet keys. In the desktop app
-          it is also the title bar: drag it to move the window, double click
-          it to maximize. Its keys still click. */}
+      {/* The deck: the date and the readings, the clock, then the add field,
+          the app's tools and the quiet keys (app/_board/deck.tsx). In the
+          desktop app it is also the title bar: drag it to move the window,
+          double click it to maximize. Its keys and fields still click. */}
       <header className="cc-deck" data-tauri-drag-region="deep">
         <h1 className="vh">Dashboard</h1>
-        <DeckDate />
+        <DeckLeft />
         <DeckClock />
-        <div className="cc-acts">
+        <DeckRight onAdd={(title) => addTask(title, "Short Term")}>
           <SoundKeys />
-          <button type="button" className="btn" onClick={cycleTheme} title="Next colourway" aria-label={`Colourway: ${theme.name}. Click for the next one`}>{theme.name}</button>
-          <button type="button" className="btn" aria-label="Refresh" title="Refresh the board" onClick={() => { fetchStatic(); fetchGmail(); fetchSoren(); readCalendar(); player.read(); }}>
+          <button type="button" className="btn dk-theme" onClick={cycleTheme} title="Next colourway" aria-label={`Colourway: ${theme.name}. Click for the next one`}>{theme.name}</button>
+          <button type="button" className="btn dk-refresh" aria-label="Refresh" title="Refresh the board" onClick={() => { fetchStatic(); fetchGmail(); fetchSoren(); readCalendar(); player.read(); }}>
             <Icon name="refresh" size={13} /><span className="word">Refresh</span>
           </button>
-        </div>
+        </DeckRight>
       </header>
 
       {/* The strip: the whole board or one box opened to fill it, as keys (Alt

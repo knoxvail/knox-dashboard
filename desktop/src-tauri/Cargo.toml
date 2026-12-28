@@ -27,10 +27,35 @@ tauri-plugin-opener = "2"
 # A second start brings up the window that is already open. No commands for the
 # page here either.
 tauri-plugin-single-instance = "2"
-# Turns the sounds into the data: URLs handed to the page.
+# Turns the sounds into the data: URLs handed to the page, and the top bar
+# tools' thumbnails too.
 base64 = "0.22"
 
-# Keeps the window see-through behind other apps (stay_see_through in
-# src/lib.rs). The same version Tauri uses, so the window handles match.
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# The same version Tauri uses, so the window handles match. It keeps the window
+# see-through behind other apps (stay_see_through in src/lib.rs) and does the
+# Windows side of the top bar tools (src/island/): the clipboard, DPAPI for the
+# clipboard history, the shell for the shelf and the launch keys, and Windows'
+# own OCR for grab text.
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Security_Cryptography",
+  "Win32_System_Com",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
+  "Graphics_Imaging",
+  "Media_Ocr",
+  "Storage_Streams",
+] }
+# Drags a shelf file out of the window as the real file (CrabNebula's drag-rs).
+drag = "2.2"
+# Reads clipboard and shelf images, makes their thumbnails and writes PNGs.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp"] }
+# Canonical paths without the \\?\ prefix, which the shell cannot read.
+dunce = "1"
