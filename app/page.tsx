@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef, forwardRef, useImperativeHandle } from "react";
-import { CheckIcon, DoneButton, ExpandButton, Icon, PANES, htmlToText, isTextField, onLocalDay, readBoardCache, readVault, writeBoardCache } from "./_board/kit";
+import { CheckIcon, DoneButton, ExpandButton, Icon, PANES, Star, htmlToText, isTextField, onLocalDay, readBoardCache, readVault, writeBoardCache } from "./_board/kit";
 import type { ActionItem, BlakeItem, ChecklistItem, Email, Goal, PaneKey, Project, SavedLink, Task, Verse } from "./_board/kit";
 import { DeckClock, DeckDate } from "./_board/clock";
 import { MailPane, type MailState } from "./_board/mail";
+import { CalendarPane, eventNote, useCalendar, type CalEvent } from "./_board/calendar";
 import { MapStage } from "./_board/map";
 import { ActionPlanModal, ClientNoteModal, ProjectModal, serializeLinks } from "./_board/windows";
 import { BlakeAskModal, BlakePane, BlakeReplyModal, BlakeShelfModal, sendFileForBlake, sendLinkForBlake } from "./_board/blake";
@@ -93,7 +94,7 @@ function TaskItem({ task, isEditing, onEdit, onComplete, onStartEdit, onCancelEd
       ) : (
         <p
           className="task-title"
-          onClick={() => (onOpen ? onOpen(task.id) : onStartEdit(task.id))}
+          onClick={(e) => (e.shiftKey && onFlag ? onFlag(task.id, !flagged) : onOpen ? onOpen(task.id) : onStartEdit(task.id))}
           role={onOpen ? "button" : undefined}
           tabIndex={onOpen ? 0 : undefined}
           onKeyDown={onOpen ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(task.id); } } : undefined}
@@ -152,8 +153,9 @@ function TaskList({ tasks, empty = "Nothing queued.", onComplete, onEdit, onOpen
 
 // One project in the list beside the queue: click to open it, drag it into
 // the queue to bring it back, drop a queue row on it to file that row inside.
-function ProjectRow({ project, onOpen, onMerge }: {
+function ProjectRow({ project, onOpen, onMerge, onFlag }: {
   project: Project; onOpen: (id: string) => void; onMerge: (targetId: string, sourceId: string) => void;
+  onFlag: (ids: string[], on: boolean, name: string) => void;
 }) {
   const [over, setOver] = useState(false);
   const done = project.items.filter(it => it.checked).length;
@@ -185,12 +187,13 @@ function ProjectRow({ project, onOpen, onMerge }: {
       <p
         className="task-title"
         role="button" tabIndex={0}
-        onClick={() => onOpen(project.id)}
+        onClick={(e) => (e.shiftKey ? onFlag([project.id, ...project.items.map(it => it.id)], !project.priority, project.title) : onOpen(project.id))}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(project.id); } }}
       >
         {project.notes?.trim() ? <span className="note-mark" role="img" aria-label="Has a note" title="Has a note" /> : null}
         {project.title}
       </p>
+      {project.priority && <Star />}
       {project.items.length > 0 && <span className="fig" title="Steps done">{done}/{project.items.length}</span>}
     </div>
   );
@@ -303,8 +306,8 @@ const byClient = (a: Task, b: Task) => (b.rating ?? 0) - (a.rating ?? 0) || byOr
 // readable, and the check toggles back off. Deliberately spare: number, title,
 // and a mark when a plan is waiting. The why and the links live inside the
 // plan window.
-function ActionCard({ action, index, onOpen, onToggleDone, onReorder }: {
-  action: ActionItem; index: number; onOpen: () => void; onToggleDone: (done: boolean) => void;
+function ActionCard({ action, index, onOpen, onToggleDone, onReorder, onFlag }: {
+  action: ActionItem; index: number; onOpen: () => void; onToggleDone: (done: boolean) => void; onFlag: () => void;
   onReorder?: (draggedId: string, targetId: string, placeBefore: boolean) => void;
 }) {
   const [overSide, setOverSide] = useState<null | "left" | "right" | "top" | "bottom">(null); // where a dragged card would land
@@ -342,12 +345,13 @@ function ActionCard({ action, index, onOpen, onToggleDone, onReorder }: {
         const draggedId = e.dataTransfer.getData("text/plain");
         if (draggedId && draggedId !== action.id) onReorder?.(draggedId, action.id, side !== "bottom" && side !== "right");
       }}
-      onClick={() => { if (dragging.current) return; onOpen(); }}
+      onClick={(e) => { if (dragging.current) return; if (e.shiftKey) onFlag(); else onOpen(); }}
       onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(); } }}
     >
       <span className="n">{String(index + 1).padStart(2, "0")}</span>
       <span className="t">
         {action.plan?.trim() ? <span className="note-mark" role="img" aria-label="Has a plan" title="Has a plan" /> : null}
+        {action.priority && <Star />}
         {action.title}
       </span>
       <button
@@ -463,6 +467,8 @@ function Dashboard() {
   const [aphDraft, setAphDraft] = useState("");
   const [emails, setEmails] = useState<Email[]>([]);
   const [mailState, setMailState] = useState<MailState>("loading");
+  const calendar = useCalendar();
+  const readCalendar = calendar.read;
   const [sorenEmails, setSorenEmails] = useState<Email[]>([]);
   const [sorenConnected, setSorenConnected] = useState(false);
   const [loading, setLoading] = useState(() => !cached);
@@ -900,6 +906,57 @@ function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [longTerm, goals, toast, pushUndo]);
 
+  // High priority. Shift-click marks a dot on the map and all it holds, so this takes
+  // a list of rows. Goals, projects and Today's rows keep the mark in Notion's
+  // Priority box, the one that holds a row at the top of the queue, so it goes along
+  // when a row moves between the two. A step keeps it as its colour there, orange.
+  const flagTurn = useRef(new Map<string, number>()); // by row: the last press that touched it
+  const flagOnMap = useCallback(async (ids: string[], on: boolean, name: string) => {
+    const asked = new Set(ids);
+    const change = (rows: { id: string; priority?: boolean }[]) => rows.filter(r => asked.has(r.id) && !r.id.startsWith("temp-") && !!r.priority !== on).map(r => r.id);
+    const pages = change([...goals, ...longTerm, ...actions]), steps = change(longTerm.flatMap(p => p.items)), all = [...pages, ...steps];
+    if (!all.length) return;
+    const show = (priority: boolean, which: Set<string>) => {
+      const set = <T extends { id: string }>(r: T) => (which.has(r.id) ? { ...r, priority } : r);
+      setGoals(cur => cur.map(set)); setActions(cur => cur.map(set));
+      setLongTerm(cur => cur.map(p => (p.items.some(it => which.has(it.id)) ? { ...set(p), items: p.items.map(set) } : set(p))));
+    };
+    // resolves to how many did not take. Those go back, unless a later press has them
+    const put = async (priority: boolean) => {
+      const turn = Math.random();
+      all.forEach(id => flagTurn.current.set(id, turn));
+      show(priority, new Set(all));
+      const sent = placing.current.then(async (): Promise<string[]> => {
+        try {
+          const res = await fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "setMarks", pages, steps, on: priority }) });
+          return res.ok ? (await res.json()).failed : all;
+        } catch { return all; }
+      });
+      placing.current = sent.then(failed => !failed.length);
+      const failed = await sent;
+      if (failed.length) show(!priority, new Set(failed.filter(id => flagTurn.current.get(id) === turn)));
+      return failed.length;
+    };
+    const undo = async () => { if (await put(!on)) throw new Error(); };
+    if (!name) toast(on ? "Everything on the map is high priority" : "Nothing on the map is high priority", () => { undo().catch(() => toast("Couldn’t undo that. Try again")); });
+    const failed = await put(on);
+    if (failed) toast(failed === all.length ? "Couldn’t save that. Nothing changed" : `${failed} of ${all.length} didn’t save and went back to how they were`);
+    if (failed < all.length) pushUndo(`${on ? "mark" : "unmark"} ${name ? `“${undoClip(name)}”` : "the whole map"} high priority`, undo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [longTerm, goals, actions, toast, pushUndo]);
+
+  // The + on an event: a queue row, with its day, time and place in the notes.
+  const makeTaskFromEvent = async (e: CalEvent) => {
+    toast(`Added to the queue: “${undoClip(e.title)}”`);
+    const id = await addTask(e.title, "Short Term");
+    if (!id) return;
+    const notes = eventNote(e);
+    fetch("/api/notion", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "setClientNotes", id, notes }),
+    }).then(res => { if (res.ok) patchProject(id, p => ({ ...p, notes })); }).catch(() => {});
+  };
+
   // The + on an email row: the subject becomes a Short Term task, the email BODY
   // lands in the task's notes (so opening the task shows the whole message), and
   // a link back to the thread rides along. The email itself stays put (✓
@@ -976,7 +1033,7 @@ function Dashboard() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (modalOpenRef.current) return;
-      const digit = e.altKey && !e.ctrlKey && !e.metaKey ? /^Digit([0-5])$/.exec(e.code) : null;
+      const digit = e.altKey && !e.ctrlKey && !e.metaKey ? /^Digit([0-6])$/.exec(e.code) : null;
       if (digit) {
         e.preventDefault();
         if (!e.repeat) keyClick();
@@ -1017,7 +1074,8 @@ function Dashboard() {
     fetchStatic();
     fetchGmail();
     fetchSoren();
-  }, [fetchStatic, fetchGmail, fetchSoren]);
+    readCalendar();
+  }, [fetchStatic, fetchGmail, fetchSoren, readCalendar]);
 
   // Keep the board live: refetch everything on a slow interval and whenever the
   // tab comes back into focus, so the morning routine's writes (the three, the
@@ -1031,14 +1089,14 @@ function Dashboard() {
   useEffect(() => {
     const refresh = () => {
       if (document.hidden || modalOpenRef.current || tempPendingRef.current) return;
-      fetchTasks(); fetchGmail(); fetchSoren();
+      fetchTasks(); fetchGmail(); fetchSoren(); readCalendar();
     };
     const iv = setInterval(refresh, 4 * 60 * 1000);
     const onVis = () => { if (!document.hidden) refresh(); };
     document.addEventListener("visibilitychange", onVis);
     window.addEventListener("online", refresh); // back on the network: what did not save is put right
     return () => { clearInterval(iv); document.removeEventListener("visibilitychange", onVis); window.removeEventListener("online", refresh); };
-  }, [fetchTasks, fetchGmail, fetchSoren]);
+  }, [fetchTasks, fetchGmail, fetchSoren, readCalendar]);
 
 
 
@@ -1271,13 +1329,13 @@ function Dashboard() {
     if (projectId.startsWith("temp-")) return; // project page doesn't exist yet
     const trimmed = text.trim();
     if (!trimmed) return;
-    const tempId = `temp-${Date.now()}`;
-    patchProject(projectId, p => ({ ...p, items: [...p.items, { id: tempId, text: trimmed, checked: false }] }));
+    const tempId = `temp-${Date.now()}`, priority = !!findProject(projectId)?.priority; // under a marked project it is marked too
+    patchProject(projectId, p => ({ ...p, items: [...p.items, { id: tempId, text: trimmed, checked: false, priority }] }));
     try {
       const res = await fetch("/api/notion", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "addChecklistItem", projectId, text: trimmed }),
+        body: JSON.stringify({ action: "addChecklistItem", projectId, text: trimmed, priority }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.item?.id) {
@@ -1323,12 +1381,12 @@ function Dashboard() {
       if (removed) {
         // the original block is gone; undo re-creates it as a fresh block
         pushUndo(`delete item “${undoClip(removed.text)}”`, async () => {
-          const r = await fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "addChecklistItem", projectId, text: removed.text }) });
+          const r = await fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "addChecklistItem", projectId, text: removed.text, priority: removed.priority }) });
           const d = await r.json().catch(() => ({}));
           const newId = d.item?.id || `temp-${Date.now()}`;
           patchProject(projectId, p => {
             const items = [...p.items];
-            items.splice(Math.min(idx, items.length), 0, { id: newId, text: removed.text, checked: false });
+            items.splice(Math.min(idx, items.length), 0, { id: newId, text: removed.text, checked: false, priority: removed.priority });
             return { ...p, items };
           });
         });
@@ -1399,7 +1457,7 @@ function Dashboard() {
     try {
       const res = await fetch("/api/notion", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "reorderChecklist", projectId, items: newItems.map(it => ({ text: it.text, checked: it.checked })), oldIds }),
+        body: JSON.stringify({ action: "reorderChecklist", projectId, items: newItems.map(it => ({ text: it.text, checked: it.checked, priority: it.priority })), oldIds }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !Array.isArray(data.items)) { await fetchTasks(); toast("Couldn’t reorder. Nothing changed"); return; }
@@ -1407,7 +1465,7 @@ function Dashboard() {
       pushUndo("reorder items", async () => {
         await fetch("/api/notion", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "reorderChecklist", projectId, items: prevItems.map(it => ({ text: it.text, checked: it.checked })), oldIds: data.items.map((it: any) => it.id) }),
+          body: JSON.stringify({ action: "reorderChecklist", projectId, items: prevItems.map(it => ({ text: it.text, checked: it.checked, priority: it.priority })), oldIds: data.items.map((it: any) => it.id) }),
         }).catch(() => {});
         await fetchTasks();
       });
@@ -1420,22 +1478,22 @@ function Dashboard() {
     if (itemId.startsWith("temp-") || projectId.startsWith("temp-")) return;
     const removed = findProject(projectId)?.items.find(it => it.id === itemId);
     if (!removed) return;
-    const text = removed.text;
+    const { text, priority = false } = removed;
     patchProject(projectId, p => ({ ...p, items: p.items.filter(it => it.id !== itemId) })); // optimistic remove
     const tempId = `temp-extract-${Date.now()}`;
-    setShortTerm(prev => [...prev, { id: tempId, title: text || "Untitled", items: [], priority: false }]);
+    setShortTerm(prev => [...prev, { id: tempId, title: text || "Untitled", items: [], priority }]);
     setOpenProjectId(null); // pull the user out of the window view
     try {
       const res = await fetch("/api/notion", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "extractItem", projectId, itemId, text }),
+        body: JSON.stringify({ action: "extractItem", projectId, itemId, text, priority }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.id) { setShortTerm(prev => prev.filter(t => t.id !== tempId)); await fetchTasks(); toast("Couldn’t pull out. Nothing changed"); return; }
       setShortTerm(prev => prev.map(t => t.id === tempId ? { ...t, id: data.id } : t));
       pushUndo(`pull out “${undoClip(text)}”`, async () => {
         await fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: data.id, action: "complete" }) }).catch(() => {});
-        await fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "addChecklistItem", projectId, text }) }).catch(() => {});
+        await fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "addChecklistItem", projectId, text, priority }) }).catch(() => {});
         await fetchTasks();
       });
     } catch { setShortTerm(prev => prev.filter(t => t.id !== tempId)); await fetchTasks(); toast("Couldn’t pull out. Nothing changed"); }
@@ -1448,12 +1506,14 @@ function Dashboard() {
     if (targetId.startsWith("temp-") || sourceId.startsWith("temp-")) return;
     const source = findProject(sourceId);
     if (!source) return;
-    const targetTitle = findProject(targetId)?.title || "";
+    const target = findProject(targetId), targetTitle = target?.title || "";
+    const title = { text: source.title, checked: false, priority: !!(source.priority || target?.priority) };
+    const steps = source.items.map(it => ({ text: it.text, checked: it.checked, priority: !!(it.priority || target?.priority) }));
 
     const stamp = Date.now();
     const merged = [
-      { id: `temp-${stamp}-t`, text: source.title, checked: false },
-      ...source.items.map((it, i) => ({ id: `temp-${stamp}-${i}`, text: it.text, checked: it.checked })),
+      { id: `temp-${stamp}-t`, ...title },
+      ...steps.map((it, i) => ({ id: `temp-${stamp}-${i}`, ...it })),
     ];
     // optimistic: remove the source, append its content to the target
     setLongTerm(prev => prev.filter(p => p.id !== sourceId));
@@ -1469,7 +1529,7 @@ function Dashboard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "mergeInto", targetId, sourceId,
-          title: source.title, items: source.items.map(it => ({ text: it.text, checked: it.checked })),
+          title: source.title, priority: title.priority, items: steps,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -1815,7 +1875,7 @@ function Dashboard() {
         <div className="cc-acts">
           <SoundKeys />
           <button type="button" className="btn" onClick={cycleTheme} title="Next colourway" aria-label={`Colourway: ${theme.name}. Click for the next one`}>{theme.name}</button>
-          <button type="button" className="btn" aria-label="Refresh" title="Refresh the board" onClick={() => { fetchStatic(); fetchGmail(); fetchSoren(); player.read(); }}>
+          <button type="button" className="btn" aria-label="Refresh" title="Refresh the board" onClick={() => { fetchStatic(); fetchGmail(); fetchSoren(); readCalendar(); player.read(); }}>
             <Icon name="refresh" size={13} /><span className="word">Refresh</span>
           </button>
         </div>
@@ -1842,7 +1902,8 @@ function Dashboard() {
         <StripPlayer player={player} open={openPane === "music"} onOpen={() => setOpenPane("music")} />
       </div>
 
-      <main className="cc-main" id="board">
+      {/* shift-click marks a row or a dot, so it must not also select the words between two of them */}
+      <main className="cc-main" id="board" onMouseDown={(e) => { if (e.shiftKey && (e.target as Element).closest(".task-row, .today-card, .index-row, .index-head, .stage-canvas")) e.preventDefault(); }}>
         {/* Down the left, Blake's box and the queue, which share the column by what
             is in them. */}
         <div className="cc-side">
@@ -1925,7 +1986,7 @@ function Dashboard() {
                   <div className="pane-body">
                     {longTerm.length === 0 ? (
                       <p className="pane-empty">No projects yet. Drop a queue row here to keep it as one.</p>
-                    ) : longTerm.map(p => <ProjectRow key={p.id} project={p} onOpen={handleOpenProject} onMerge={mergeInto} />)}
+                    ) : longTerm.map(p => <ProjectRow key={p.id} project={p} onOpen={handleOpenProject} onMerge={mergeInto} onFlag={flagOnMap} />)}
                   </div>
                   <div className="pane-foot">
                     <AddTaskInput onAdd={addProject} placeholder="New project" />
@@ -1983,7 +2044,7 @@ function Dashboard() {
               <p className="pane-empty">Nothing yet. Drag a row here from the queue.</p>
             ) : (
               todayShown.map((a, i) => (
-                <ActionCard key={a.id} action={a} index={i} onOpen={() => setOpenActionId(a.id)} onToggleDone={(d) => toggleActionDone(a.id, d)} onReorder={reorderActions} />
+                <ActionCard key={a.id} action={a} index={i} onOpen={() => setOpenActionId(a.id)} onToggleDone={(d) => toggleActionDone(a.id, d)} onReorder={reorderActions} onFlag={() => flagOnMap([a.id], !a.priority, a.title)} />
               ))
             )}
           </div>
@@ -1995,10 +2056,14 @@ function Dashboard() {
           goals={goals} projects={longTerm} actions={actions}
           loading={loading} vault={vault}
           onOpenProject={handleOpenProject} onOpenAction={handleOpenAction}
-          onSaveFinish={saveGoalFinish} onPlace={placeProject} onAddProject={addProject}
+          onSaveFinish={saveGoalFinish} onPlace={placeProject} onFlag={flagOnMap} onAddProject={addProject}
           onFile={mergeInto} onStore={(id) => moveTask(id, "Long Term")}
           onToQueue={(id) => moveTask(id, "Short Term")} onExtract={extractChecklistItem}
         />
+
+        {/* Down the right, the calendar and the mail, sharing the column the way
+            Blake and the queue do: the first is as tall as what is in it. */}
+        <CalendarPane open={openPane === "calendar"} onToggle={() => togglePane("calendar")} cal={calendar} onMakeTask={makeTaskFromEvent} />
 
         {/* Mail: the inbox as a short list; opened, it is read and answered here. */}
         <MailPane

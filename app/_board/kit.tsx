@@ -4,17 +4,19 @@
 // and the few helpers more than one box needs.
 
 export type Task = { id: string; title: string; order?: number | null; notes?: string; rating?: number | null };
-export type ChecklistItem = { id: string; text: string; checked: boolean }; // id = Notion BLOCK id
+// priority, on anything here: high priority, by Knox's mark. Its dot glows on the
+// map, and in the queue it is what holds a row at the top.
+export type ChecklistItem = { id: string; text: string; checked: boolean; priority?: boolean }; // id = Notion BLOCK id
 // under: the goal Knox put it under, "none", or nothing while the map is guessing
 export type Project = { id: string; title: string; items: ChecklistItem[]; priority?: boolean; order?: number | null; notes?: string; links?: string; under?: string }; // id = Notion PAGE id
 export type SavedLink = { label: string; url: string };
 // An action item written by the Cowork routine: a headline, a one-line why, and
 // a full plan (its Notion page body) rendered in the same notes format.
-export type ActionItem = { id: string; title: string; notes?: string; plan?: string; links?: string; scratch?: string; order?: number | null; done?: boolean; status?: string; under?: string };
+export type ActionItem = { id: string; title: string; notes?: string; plan?: string; links?: string; scratch?: string; order?: number | null; done?: boolean; status?: string; under?: string; priority?: boolean };
 // A big goal (Notion row, Type = "Goal"). Notes is the morning routine's word on
 // how it is going; `finish` is what done means, and only Knox writes that. No
 // goal carries a score: nobody else can say how far along it is.
-export type Goal = { id: string; title: string; notes?: string; finish?: string; order?: number | null };
+export type Goal = { id: string; title: string; notes?: string; finish?: string; order?: number | null; priority?: boolean };
 // one of Blake's requests (Dashboard = "Blake" in the tasks DB), added from his
 // app; `response` is Knox's written reply, kept in the row's Response property
 export type BlakeItem = { id: string; title: string; notes?: string; done: boolean; response?: string; side?: "B" | "K"; created?: string };
@@ -39,14 +41,15 @@ export type NowPlaying = {
 export type Playlist = { id: string; name: string; uri: string; image?: string };
 
 // ---- The views --------------------------------------------------------------
-// Every box on the board can open to fill it. These are the five, in the order
+// Every box on the board can open to fill it. These are the six, in the order
 // the deck lists them after "Board".
-export type PaneKey = "queue" | "map" | "mail" | "blake" | "music";
+export type PaneKey = "queue" | "map" | "mail" | "blake" | "calendar" | "music";
 export const PANES: { key: PaneKey; name: string }[] = [
   { key: "queue", name: "Queue" },
   { key: "map", name: "Map" },
   { key: "mail", name: "Mail" },
   { key: "blake", name: "Blake" },
+  { key: "calendar", name: "Calendar" },
   { key: "music", name: "Music" },
 ];
 
@@ -147,7 +150,7 @@ export function ConnectButton({ href, label, what }: { href: string; label: stri
 // Canvas drawing cannot read a CSS variable, so the map resolves the tokens it
 // draws with from the page. Cached per colourway, so a theme change costs one
 // lookup. The mail reader borrows the same values for the message's own frame.
-export type CanvasInk = { ink: string; ink2: string; muted: string; muted2: string; rule: string; rule3: string; accent: string; accent2: string; body: string };
+export type CanvasInk = { ink: string; ink2: string; muted: string; muted2: string; rule: string; rule3: string; accent: string; accent2: string; glow: string; hot: string; deep: string; body: string };
 let inkCache: { key: string; ink: CanvasInk } | null = null;
 export function canvasInk(): CanvasInk {
   const root = document.documentElement;
@@ -157,7 +160,7 @@ export function canvasInk(): CanvasInk {
   const v = (name: string) => cs.getPropertyValue(name).trim();
   const ink: CanvasInk = {
     ink: v("--color-ink"), ink2: v("--color-ink-2"), muted: v("--color-muted"), muted2: v("--color-muted-2"),
-    rule: v("--color-rule"), rule3: v("--color-rule-3"), accent: v("--color-accent"), accent2: v("--color-accent-2"),
+    rule: v("--color-rule"), rule3: v("--color-rule-3"), accent: v("--color-accent"), accent2: v("--color-accent-2"), glow: v("--color-glow"), hot: v("--color-glow-hot"), deep: v("--color-glow-deep"),
     body: v("--font-body"),
   };
   inkCache = { key, ink };
@@ -165,6 +168,9 @@ export function canvasInk(): CanvasInk {
 }
 // the same colour with an alpha, for the hairlines between nodes
 export const inkAlpha = (color: string, a: number) => color.replace(/\)\s*$/, ` / ${a})`);
+
+// what a high priority row carries in a list, in the colour its dot glows
+export const Star = () => <span className="star" role="img" aria-label="High priority" title="High priority"><Icon name="star" size={13} /></span>;
 
 // ---- Obsidian ---------------------------------------------------------------
 // Each goal and project has a note in the vault, written there by the vault's

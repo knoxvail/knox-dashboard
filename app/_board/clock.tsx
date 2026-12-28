@@ -2,9 +2,9 @@
 
 import { memo, useEffect, useState } from "react";
 
-// The time turns over once a minute, inside these two small components, so
-// nothing else on the board redraws to keep it.
-function useNow() {
+// The time turns over once a minute, inside these two small components and the
+// calendar, so nothing else on the board redraws to keep it.
+export function useNow() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;

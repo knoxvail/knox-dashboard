@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ExpandButton, Icon, canvasInk, inkAlpha, noteUrl } from "./kit";
-import type { ActionItem, Goal, Project } from "./kit";
+import { ExpandButton, Icon, Star, canvasInk, inkAlpha, noteUrl } from "./kit";
+import type { ActionItem, CanvasInk, Goal, Project } from "./kit";
 
 // The map: goals on a ring round the centre, each project hung off the goal
 // Knox put it under, each step off its project. Where he hasn't said, the map
@@ -14,6 +14,7 @@ type MapNode = {
   label: string; r: number; x: number; y: number; vx: number; vy: number;
   done?: boolean; parentId?: string; refId?: string; // refId = the row it stands for
   guess?: boolean; // hung there by the words it shares, not by hand
+  glow?: boolean;  // high priority, by his mark
 };
 type MapEdge = { a: number; b: number; rest: number; guess: boolean };
 type Graph = { nodes: MapNode[]; edges: MapEdge[] };
@@ -39,7 +40,7 @@ function buildGraph(goals: Goal[], projects: Project[], actions: ActionItem[]): 
   const names = goals.map(g => new Set(mapTokens(g.title))), notes = goals.map(g => new Set(mapTokens(g.notes || "")));
   goals.forEach((g, i) => {
     const ang = (i / Math.max(goals.length, 1)) * Math.PI * 2 - Math.PI / 2;
-    add({ id: g.id, kind: "goal", label: g.title, r: 8, x: Math.cos(ang) * 150, y: Math.sin(ang) * 150, vx: 0, vy: 0, refId: g.id });
+    add({ id: g.id, kind: "goal", label: g.title, r: 8, x: Math.cos(ang) * 150, y: Math.sin(ang) * 150, vx: 0, vy: 0, refId: g.id, glow: g.priority });
     link("root", g.id, 160);
   });
   // Where a thing hangs. His own word on it comes first. Failing that the map
@@ -62,21 +63,29 @@ function buildGraph(goals: Goal[], projects: Project[], actions: ActionItem[]): 
     const px = nodes[pi].x, py = nodes[pi].y;
     add({
       id: `prj-${p.id}`, kind: "project", label: p.title, r: 5.5 + Math.min(p.items.length, 8) * 0.4,
-      x: px + Math.cos(i * 2.1) * 80, y: py + Math.sin(i * 2.1) * 80, vx: 0, vy: 0, parentId: parent, refId: p.id, guess,
+      x: px + Math.cos(i * 2.1) * 80, y: py + Math.sin(i * 2.1) * 80, vx: 0, vy: 0, parentId: parent, refId: p.id, guess, glow: p.priority,
     });
     link(parent, `prj-${p.id}`, parent === "root" ? 200 : 95, guess);
     p.items.forEach((it, j) => {
-      add({ id: `itm-${it.id}`, kind: "item", label: it.text || "Untitled", r: 2.6, done: it.checked, x: px + Math.cos(j) * 120, y: py + Math.sin(j) * 120, vx: 0, vy: 0, parentId: `prj-${p.id}`, refId: p.id });
+      add({ id: `itm-${it.id}`, kind: "item", label: it.text || "Untitled", r: 2.6, done: it.checked, x: px + Math.cos(j) * 120, y: py + Math.sin(j) * 120, vx: 0, vy: 0, parentId: `prj-${p.id}`, refId: p.id, glow: it.priority });
       link(`prj-${p.id}`, `itm-${it.id}`, 42);
     });
   });
   actions.forEach((a, i) => {
     const { id: parent, guess } = home(a.under, a.title);
-    add({ id: `act-${a.id}`, kind: "action", label: a.title, r: 4.5, done: a.done, x: Math.cos(i * 2.4) * 220, y: Math.sin(i * 2.4) * 220, vx: 0, vy: 0, parentId: parent, refId: a.id });
+    add({ id: `act-${a.id}`, kind: "action", label: a.title, r: 4.5, done: a.done, x: Math.cos(i * 2.4) * 220, y: Math.sin(i * 2.4) * 220, vx: 0, vy: 0, parentId: parent, refId: a.id, glow: a.priority });
     link(parent, `act-${a.id}`, parent === "root" ? 210 : 105, guess);
   });
+  nodes[0].glow = nodes.length > 1 && nodes.every((n, i) => !i || n.glow); // the centre glows when everything does
   return { nodes, edges };
 }
+// A dot and everything that hangs off it, however deep. A line is always listed
+// after the one that leads to it, so one pass finds them all.
+const holds = ({ nodes, edges }: Graph, id: string) => {
+  const set = new Set([id]);
+  for (const e of edges) if (set.has(nodes[e.a].id)) set.add(nodes[e.b].id);
+  return set;
+};
 
 // How hard each kind of node pushes the others away. Goals push hardest, so
 // two goals never settle on top of each other; steps push least, so they stay
@@ -142,6 +151,29 @@ const stepsLine = (p: Project) =>
 // the order names are drawn in, and the order they give way to each other
 const RANK: Record<MapNode["kind"], number> = { root: 0, goal: 1, project: 2, action: 3, item: 4 };
 
+// ---- The light --------------------------------------------------------------
+// A high priority dot burns like a filament, and the lines between it and the
+// centre carry its current. Every few seconds a pulse leaves the centre and runs
+// out along them, and each lit dot flares as it gets there. Pressing a dot starts
+// the light at that dot: it runs on to all it holds, and home to the centre.
+type Lamp = { on: boolean; at: number; from: number };                 // a dot: when it changes, and how bright it was
+type Wire = { on: boolean; at: number; takes: number; back: boolean }; // a line: when the light sets out along it, for how long, and from which end
+const BEAT = 4600;                          // ms from one pulse to the next
+const PACE = 0.24, TAIL = 46;               // how fast a pulse runs, in the map's own units a ms, and how long its tail is
+const CATCH = 760, COOL = 600, RING = 1300; // ms for a filament to catch, for it to cool, and for a ring to spread
+const CATCHES = [[0, 0], [0.09, 0.9], [0.2, 0.3], [0.42, 1.35], [1, 1]]; // it flickers first: when, and how bright
+const REACH: Record<MapNode["kind"], number> = { root: 26, goal: 36, project: 28, action: 22, item: 12 }; // how far its ring spreads
+const part = (x: number) => Math.max(0, Math.min(1, x));
+function brightness(l: Lamp | undefined, t: number, still: boolean) {
+  if (!l || still) return l?.on ? 1 : 0;
+  const p = t - l.at;
+  if (p <= 0) return l.from;
+  if (!l.on) return l.from * part(1 - p / COOL) ** 2;
+  const x = part(p / CATCH), i = CATCHES.findIndex(c => x <= c[0]);
+  const [x0, y0] = CATCHES[i - 1], [x1, y1] = CATCHES[i];
+  return Math.max(l.from * (1 - x), y0 + ((y1 - y0) * (x - x0)) / (x1 - x0));
+}
+
 // What finished means for a goal. Only Knox fills this in, and until he does it
 // says nothing. Enter or leaving the box saves it; Escape puts the old words back.
 const unsaved = new Map<string, string>(); // by goal: words that didn't save, back in the box when it is next opened
@@ -186,7 +218,7 @@ function DoneWhen({ goal, onSave }: { goal: Goal; onSave: (id: string, text: str
 
 export function MapStage({
   open, onToggle, goals, projects, actions, loading, vault,
-  onOpenProject, onOpenAction, onSaveFinish, onPlace, onAddProject, onFile, onStore, onToQueue, onExtract,
+  onOpenProject, onOpenAction, onSaveFinish, onPlace, onFlag, onAddProject, onFile, onStore, onToQueue, onExtract,
 }: {
   open: boolean; onToggle: () => void;
   goals: Goal[]; projects: Project[]; actions: ActionItem[];
@@ -196,6 +228,7 @@ export function MapStage({
   onOpenAction: (id: string) => void;
   onSaveFinish: (id: string, text: string) => Promise<boolean>; // his line for what finished means
   onPlace: (projectId: string, goalId: string | null) => void;   // a project put under a goal, or under none
+  onFlag: (ids: string[], on: boolean, name: string) => void;    // a dot and all it holds marked high priority, or not
   onAddProject: (title: string) => Promise<unknown>;
   onFile: (projectId: string, taskId: string) => void;   // a queue row dropped on a project
   onStore: (taskId: string) => void;                      // a queue row dropped on open ground
@@ -206,8 +239,8 @@ export function MapStage({
   // The engine registers its listeners once and reads the latest callbacks,
   // the selection and the graph through refs, so a redraw of the board around
   // it never tears it down.
-  const opsRef = useRef({ onOpenProject, onOpenAction, onToQueue, onExtract, onPlace });
-  useEffect(() => { opsRef.current = { onOpenProject, onOpenAction, onToQueue, onExtract, onPlace }; });
+  const opsRef = useRef({ onOpenProject, onOpenAction, onToQueue, onExtract, onPlace, onFlag });
+  useEffect(() => { opsRef.current = { onOpenProject, onOpenAction, onToQueue, onExtract, onPlace, onFlag }; });
 
   const built = useMemo(() => buildGraph(goals, projects, actions), [goals, projects, actions]);
   const graphRef = useRef<Graph>(built);
@@ -215,7 +248,7 @@ export function MapStage({
   const heatRef = useRef(0);
   const fitRef = useRef(true); // the view frames the whole graph until it is panned or zoomed
   const selRef = useRef<string | null>(null);
-  const engine = useRef<{ wake: () => void; aim: (cx: number | null, cy?: number) => MapNode | null } | null>(null);
+  const engine = useRef<{ wake: () => void; relight: () => void; mark: (id: string) => void; aim: (cx: number | null, cy?: number) => MapNode | null } | null>(null);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [fitted, setFitted] = useState(true);
@@ -236,6 +269,7 @@ export function MapStage({
       membersRef.current = members;
     }
     graphRef.current = built;
+    engine.current?.relight();
     engine.current?.wake();
   }, [built]);
 
@@ -247,7 +281,7 @@ export function MapStage({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    let w = 0, h = 0, raf = 0, running = false, again = false;
+    let w = 0, h = 0, raf = 0, nap = 0, last = 0, asked = false;
     const view = {
       x: 0, y: 0, scale: 1, targetScale: 1,
       anchor: null as null | { sx: number; sy: number; wx: number; wy: number },
@@ -310,56 +344,209 @@ export function MapStage({
       }
       return best;
     };
-    const neighbors = (id: string) => {
+    // these dots, and all the ones between them and the centre
+    const home = (set: Set<string>) => {
       const { nodes, edges } = graphRef.current;
-      const set = new Set([id]);
-      for (const e of edges) {
-        if (nodes[e.a].id === id) set.add(nodes[e.b].id);
-        if (nodes[e.b].id === id) set.add(nodes[e.a].id);
-      }
+      for (let i = edges.length - 1; i >= 0; i--) if (set.has(nodes[edges[i].b].id)) set.add(nodes[edges[i].a].id);
       return set;
     };
 
-    const draw = () => {
+    // The light, kept apart from the graph so that a refresh leaves it burning.
+    const lamps = new Map<string, Lamp>(), wires = new Map<string, Wire>(); // a line goes by the dot at its far end
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let pulses: number[] = [], nextPulse = 0;             // when each pulse on its way left the centre, and when the next will
+    let struck: { id: string; at: number } | null = null; // the dot last pressed
+    let burning = false, busy = false;                    // is anything lit, and is the light on the move
+    let halo: { of: CanvasInk; img: HTMLCanvasElement } | null = null;
+    // one soft light, painted once and stamped wherever it is wanted
+    const light = (C: CanvasInk) => {
+      if (halo?.of === C) return halo.img;
+      const img = document.createElement("canvas");
+      img.width = img.height = 128;
+      const x = img.getContext("2d")!, g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+      g.addColorStop(0, inkAlpha(C.hot, 0.9)); g.addColorStop(0.1, inkAlpha(C.glow, 0.78)); g.addColorStop(0.3, inkAlpha(C.glow, 0.3));
+      g.addColorStop(0.6, inkAlpha(C.deep, 0.1)); g.addColorStop(1, inkAlpha(C.deep, 0));
+      x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+      halo = { of: C, img };
+      return img;
+    };
+
+    // The marks changed: work out when the light gets to each dot and along each
+    // line. It sets out from the dot that was pressed, on to all it holds and home
+    // to the centre. A change from anywhere else sets out from the centre.
+    const relight = () => {
+      const { nodes, edges } = graphRef.current, now = performance.now();
+      const live = home(new Set(nodes.filter(n => n.glow).map(n => n.id))); // what is lit, and what the current passes on its way there
+      const from = struck && now - struck.at < 1500 && nodes.some(n => n.id === struck!.id) ? struck.id : "root";
+      const over = new Map(edges.map(e => [nodes[e.b].id, e] as const)); // the line each dot hangs by
+      const due = new Map([[from, now]]), runs = new Map<string, { at: number; takes: number; back: boolean }>();
+      const takes = ({ a, b }: MapEdge) => Math.max(140, Math.min(480, Math.hypot(nodes[a].x - nodes[b].x, nodes[a].y - nodes[b].y) / 0.45));
+      for (let id = from, e = over.get(id); e; e = over.get(id)) {
+        runs.set(id, { at: due.get(id)!, takes: takes(e), back: true });
+        due.set(nodes[e.a].id, due.get(id)! + takes(e));
+        id = nodes[e.a].id;
+      }
+      for (const e of edges) {
+        const a = nodes[e.a].id, b = nodes[e.b].id;
+        if (due.has(b)) continue;
+        runs.set(b, { at: due.get(a)!, takes: takes(e), back: false });
+        due.set(b, due.get(a)! + takes(e));
+      }
+      let lit = false;
+      for (const n of nodes) {
+        const l = lamps.get(n.id), on = !!n.glow;
+        if (l ? l.on === on : !on) continue;
+        lamps.set(n.id, { on, at: due.get(n.id)!, from: brightness(l, now, false) });
+        if (on) lit = true;
+      }
+      for (const e of edges) {
+        const id = nodes[e.b].id, wire = wires.get(id), on = live.has(id);
+        if (wire ? wire.on !== on : on) wires.set(id, { on, ...runs.get(id)! });
+      }
+      const here = new Set(nodes.map(n => n.id));
+      for (const m of [lamps, wires]) for (const id of Array.from(m.keys())) if (!here.has(id)) m.delete(id);
+      // once the light is home, the centre answers with a pulse
+      if (lit) nextPulse = from === "root" ? now + 1600 : due.get("root")! + 120;
+    };
+
+    const draw = (t = performance.now()) => {
+      burning = busy = false;
       if (w < 2 || h < 2) return;
-      const { nodes, edges } = graphRef.current;
+      const { nodes, edges } = graphRef.current, still = calm.matches;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       ctx.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, dpr * (w / 2 + view.x), dpr * (h / 2 + view.y));
       const C = canvasInk();
       const selected = selRef.current;
       const lit = hoverId ?? selected;
-      const hood = lit ? neighbors(lit) : null;
+      const hood = lit ? home(holds(graphRef.current, lit)) : null; // a dot, all it holds, and its way back to the centre
       const carrying = drag?.node?.kind === "project"; // the goals stay lit, to be aimed at
       const alpha = (n: MapNode) => (!hood || hood.has(n.id) || (carrying && (n.kind === "goal" || n.kind === "root")) ? 1 : 0.22);
       const root2 = Math.sqrt(view.scale);
       const names: { n: MapNode; r: number; hot: boolean; a: number }[] = [];
+      const stamp = (x: number, y: number, r: number) => ctx.drawImage(light(C), x - r, y - r, r * 2, r * 2);
+
+      if (still || !Array.from(lamps.values()).some(l => l.on)) { pulses = []; nextPulse = 0; }
+      else {
+        nextPulse ||= t + 1600;
+        if (t >= nextPulse) { pulses.push(t); nextPulse = t + BEAT; }
+        pulses = pulses.filter(p => t - p < BEAT);
+      }
+
+      const far = new Map([["root", 0]]); // the way out to each dot from the centre, which is when a pulse gets there
       for (const e of edges) {
         const b = nodes[e.b], moving = !!aimed && b === drag?.node;
         const a = moving ? aimed! : nodes[e.a]; // over a goal, its line has already gone there
-        const on = !!hood && (a.id === lit || b.id === lit);
-        ctx.strokeStyle = on ? inkAlpha(C.ink, 0.5) : inkAlpha(C.ink, (e.guess ? 0.24 : 0.16) * Math.min(alpha(a), alpha(b)));
+        const on = !!hood && (a.id === lit || b.id === lit), dim = Math.min(alpha(a), alpha(b));
+        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, start = far.get(a.id) ?? 0;
+        far.set(b.id, start + len);
+        // a stretch of this line, from one distance along it to another
+        const stretch = (d0: number, d1: number) => {
+          const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+          ctx.lineDashOffset = d0; // the dashes stay where they are, however much of the line is drawn
+          ctx.beginPath(); ctx.moveTo(a.x + ux * d0, a.y + uy * d0); ctx.lineTo(a.x + ux * d1, a.y + uy * d1); ctx.stroke();
+        };
+        const along = (d: number) => [a.x + ((b.x - a.x) * d) / len, a.y + ((b.y - a.y) * d) / len] as const;
+        ctx.strokeStyle = on ? inkAlpha(C.ink, 0.5) : inkAlpha(C.ink, (e.guess ? 0.24 : 0.16) * dim);
         ctx.lineWidth = (on ? 1.1 : 0.7) / view.scale;
         ctx.setLineDash(e.guess && !moving ? [4 / view.scale, 4 / view.scale] : []);
-        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        stretch(0, len);
+
+        // the current in it, as far along as the light has got
+        const wire = wires.get(b.id);
+        if (!wire) continue;
+        const gone = t - wire.at, run = still || !wire.on ? 1 : part(gone / wire.takes);
+        const warm = wire.on ? 1 : still ? 0 : part(1 - gone / COOL);
+        if (!warm) { wires.delete(b.id); continue; }
+        if (run < 1 || !wire.on) busy = true;
+        if (!run) continue;
+        const d0 = wire.back ? len * (1 - run) : 0, d1 = wire.back ? len : len * run;
+        ctx.strokeStyle = C.glow; ctx.globalAlpha = warm * dim * (on ? 0.9 : 0.6); ctx.lineWidth = 1 / view.scale;
+        stretch(d0, d1);
+        ctx.setLineDash([]); ctx.globalAlpha = warm * dim * 0.1; ctx.lineWidth = 6 / view.scale;
+        stretch(d0, d1);
+        ctx.globalAlpha = dim;
+        if (run < 1) stamp(...along(wire.back ? d0 : d1), 12 / view.scale);
+        else if (wire.on) for (const p of pulses) {
+          const head = (t - p) * PACE - start; // how far down this line the pulse is, its tail sinking into the dot at the end
+          if (head <= 0 || head >= len + TAIL) continue;
+          const g = ctx.createLinearGradient(...along(head - TAIL), ...along(head));
+          g.addColorStop(0, inkAlpha(C.glow, 0)); g.addColorStop(1, C.hot);
+          ctx.strokeStyle = g; ctx.lineWidth = 2 / view.scale;
+          stretch(Math.max(0, head - TAIL), Math.min(head, len));
+          if (head < len) stamp(...along(head), 11 / view.scale);
+        }
+        ctx.globalAlpha = 1;
       }
-      ctx.setLineDash([]);
+      ctx.setLineDash([]); ctx.lineDashOffset = 0;
+
+      // the light round each lit dot, under every dot and name
+      const flares = new Map<string, number>();
+      let furthest = 0;
+      nodes.forEach((n, i) => {
+        const lamp = lamps.get(n.id), way = far.get(n.id) ?? 0;
+        if (!lamp && !(n.kind === "root" && pulses.length)) return;
+        const since = lamp ? t - lamp.at : Infinity, b = brightness(lamp, t, still);
+        if (lamp && !lamp.on && (still || since > COOL)) { lamps.delete(n.id); return; }
+        if (lamp?.on) furthest = Math.max(furthest, way);
+        if (lamp && since < (lamp.on ? RING : COOL)) busy = true;
+        const hit = Math.min(Infinity, ...pulses.map(p => t - p - way / PACE).filter(x => x > 0)); // since the last pulse got here
+        const flare = hit < 90 ? hit / 90 : Math.exp((90 - hit) / 380);
+        flares.set(n.id, flare);
+        const dim = alpha(n) * (n.done ? 0.55 : 1);
+        const breath = still ? 0.72 : 0.68 + 0.08 * Math.sin(t / 640 + i * 2.4) + 0.05 * Math.sin(t / 233 + i);
+        ctx.globalAlpha = dim * part(lamp ? (breath + 0.4 * flare) * b : 0.4 * flare);
+        stamp(n.x, n.y, (n.r * 3.2 + 15) * (1 + 0.3 * flare));
+        const ring = (age: number, reach: number, strength: number) => {
+          const p = age / RING;
+          if (still || p <= 0 || p >= 1) return;
+          ctx.globalAlpha = dim * strength * (1 - p) ** 2; ctx.strokeStyle = C.glow; ctx.lineWidth = (0.6 + 1.2 * (1 - p)) / view.scale;
+          ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 3 + (1 - (1 - p) ** 3) * reach, 0, Math.PI * 2); ctx.stroke();
+        };
+        if (!lamp || lamp.on) ring(hit, REACH[n.kind], 0.5);
+        const pressed = !!lamp && struck?.id === n.id && lamp.at - struck.at < 1500;
+        if (lamp?.on) ring(since, REACH[n.kind] * (pressed ? 1.9 : 0.9), pressed ? 0.95 : 0.7);
+        // the spark where the contact closed
+        const p = since / 420;
+        if (!still && pressed && lamp!.on && p > 0 && p < 1) {
+          ctx.globalAlpha = dim * (1 - p); ctx.strokeStyle = C.hot; ctx.lineWidth = 1.2 / view.scale;
+          for (let k = 0; k < 11; k++) {
+            const ang = k * 2.4 + struck!.at, out = n.r + 4 + (1 - (1 - p) ** 3) * (16 + ((k * 7) % 18)), end = out + (1 - p) * 7;
+            ctx.beginPath(); ctx.moveTo(n.x + Math.cos(ang) * out, n.y + Math.sin(ang) * out); ctx.lineTo(n.x + Math.cos(ang) * end, n.y + Math.sin(ang) * end); ctx.stroke();
+          }
+        }
+      });
+      ctx.globalAlpha = 1;
+      if (pulses.some(p => t - p < furthest / PACE + RING)) busy = true;
+      burning = lamps.size > 0 || wires.size > 0;
+
       for (const n of nodes) {
         const hot = n.id === hoverId || n.id === selected || n === aimed;
-        const r = n.r * (hot ? 1.25 : 1);
+        const r = n.r * (hot ? 1.25 : 1), lamp = lamps.get(n.id), b = part(brightness(lamp, t, still));
+        const dot = (fill: string | CanvasGradient, size = r) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(n.x, n.y, size, 0, Math.PI * 2); ctx.fill(); };
+        const ring = (color: string, width: number) => { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.arc(n.x, n.y, r + 4, 0, Math.PI * 2); ctx.stroke(); };
         ctx.globalAlpha = alpha(n);
         if (n.kind === "goal") {
           // a goal is a ringed dot. The ring measures nothing
-          ctx.strokeStyle = C.muted; ctx.lineWidth = 1.2 / root2;
-          ctx.beginPath(); ctx.arc(n.x, n.y, r + 4, 0, Math.PI * 2); ctx.stroke();
-          ctx.fillStyle = hot ? C.ink : C.ink2;
-          ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fill();
+          ring(C.muted, 1.2 / root2);
+          dot(hot ? C.ink : C.ink2);
         } else {
           const fills: Record<MapNode["kind"], string> = { root: C.ink, goal: C.ink2, project: C.muted, action: n.done ? C.rule3 : C.ink2, item: n.done ? C.rule : C.muted2 };
           // the node under the pointer, and the chosen one, take the signal colour
-          ctx.fillStyle = hot ? C.accent : fills[n.kind];
-          ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fill();
-          if (n.kind === "root") { ctx.strokeStyle = C.rule3; ctx.lineWidth = 1 / view.scale; ctx.beginPath(); ctx.arc(n.x, n.y, r + 4, 0, Math.PI * 2); ctx.stroke(); }
+          dot(hot && !lamp?.on ? C.accent : fills[n.kind]);
+          if (n.kind === "root") ring(C.rule3, 1 / view.scale);
+        }
+        if (b) {
+          // lit: a filament is hotter in the middle than at its edge
+          const size = r * (1 + 0.14 * (flares.get(n.id) ?? 0)), a = alpha(n) * b * (n.done ? 0.6 : 1);
+          const filament = (middle: string, edge: string) => {
+            const g = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, r);
+            g.addColorStop(0, middle); g.addColorStop(1, edge); dot(g, size);
+          };
+          ctx.globalAlpha = a;
+          if (n.kind === "goal" || n.kind === "root") ring(C.glow, 1.2 / root2);
+          if (!lamp!.on) { filament(C.glow, C.deep); ctx.globalAlpha = a * b ** 3; } // it cools through red
+          filament(C.hot, C.glow);
         }
         // names: always for the centre, goals and projects; steps and today's
         // items when lit or zoomed in. They are drawn after every node, below.
@@ -367,9 +554,9 @@ export function MapStage({
         ctx.globalAlpha = 1;
       }
       // The names, most important first: the lit one, the centre, goals, then
-      // projects. One that would land on a name already drawn waits for a
-      // closer zoom or the pointer.
-      names.sort((p, q) => Number(q.hot) - Number(p.hot) || RANK[p.n.kind] - RANK[q.n.kind]);
+      // projects, the high priority ones ahead of the rest. One that would land on
+      // a name already drawn waits for a closer zoom or the pointer.
+      names.sort((p, q) => Number(q.hot) - Number(p.hot) || RANK[p.n.kind] - RANK[q.n.kind] || Number(!!q.n.glow) - Number(!!p.n.glow));
       const taken: number[][] = [];
       ctx.textAlign = "center";
       for (const { n, r, hot, a } of names) {
@@ -385,17 +572,23 @@ export function MapStage({
         if (!hot && taken.some(t => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue;
         taken.push(box);
         ctx.globalAlpha = a;
-        ctx.fillStyle = hot ? C.ink : n.kind === "item" ? C.muted : C.ink2;
+        ctx.fillStyle = hot || n.glow ? C.ink : n.kind === "item" ? C.muted : C.ink2;
         ctx.fillText(text, x, y);
       }
       ctx.globalAlpha = 1;
     };
 
-    // The loop runs only while something is changing: the layout is warm, a
-    // zoom is easing, or an event asked for one more frame. A map at rest
-    // costs nothing.
-    const frame = () => {
-      again = false;
+    // The loop runs only while something is changing: the layout is warm, a zoom is
+    // easing, or an event asked for one more frame. With a light burning it also
+    // runs for that, every frame while the light is on the move and twenty times a
+    // second between pulses. With nothing lit, a map at rest costs nothing.
+    const next = () => { window.clearTimeout(nap); if (!raf) raf = requestAnimationFrame(frame); };
+    const wake = () => { asked = true; next(); };
+    const frame = (now: number) => {
+      raf = 0;
+      const wanted = asked || heatRef.current >= COLD || !!drag?.node || !!view.anchor;
+      if (!wanted && now - last < 10.5) { next(); return; } // on a fast screen the light keeps to about sixty
+      last = now; asked = false;
       const warm = heatRef.current >= COLD || !!drag?.node;
       if (warm) {
         step(graphRef.current, Math.max(heatRef.current, drag?.node ? 1 : 0), drag?.node?.id ?? null);
@@ -404,10 +597,17 @@ export function MapStage({
       if (fitRef.current) frameAll();
       const easing = fitRef.current ? false : easeView();
       draw();
-      if (warm || easing || again) raf = requestAnimationFrame(frame);
-      else running = false;
+      if (warm || easing || asked) next();
+      else if (burning && !calm.matches) { if (busy) next(); else nap = window.setTimeout(next, 45); }
     };
-    const wake = () => { again = true; if (!running) { running = true; raf = requestAnimationFrame(frame); } };
+    // One press marks a dot and all it holds, or takes the mark off them.
+    const mark = (id: string) => {
+      const g = graphRef.current, n = g.nodes.find(x => x.id === id), all = holds(g, id);
+      if (!n) return;
+      struck = { id, at: performance.now() };
+      const rows = g.nodes.filter(x => all.has(x.id) && x.kind !== "root").map(x => (x.kind === "item" ? x.id.slice(4) : x.refId!));
+      opsRef.current.onFlag(rows, !n.glow, n.kind === "root" ? "" : n.label);
+    };
 
     const resize = () => {
       const r = canvas.getBoundingClientRect();
@@ -416,13 +616,16 @@ export function MapStage({
       // paint at once, so a resize never shows an empty frame
       if (fitRef.current) frameAll();
       draw();
+      if (burning) next();
     };
+    relight();
     resize();
     const ro = new ResizeObserver(resize);
     ro.observe(canvas);
     // a new colourway needs one fresh frame
     const mo = new MutationObserver(wake);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    calm.addEventListener("change", wake);
 
     const leaveFit = () => { if (fitRef.current) { fitRef.current = false; setFitted(false); } };
     const pos = (e: { clientX: number; clientY: number }) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
@@ -481,8 +684,9 @@ export function MapStage({
       const moved = Math.hypot(p.x - held.ox, p.y - held.oy);
       const node = held.node ?? null;
       if (node && moved < 6) {
-        // a click chooses a node, a second click lets it go
-        setSelectedId(cur => (cur === node.id || node.kind === "root" ? null : node.id));
+        // a click chooses a node, a second click lets it go; with Shift it marks it
+        if (e.shiftKey) { if (e.type === "pointerup") mark(node.id); }
+        else setSelectedId(cur => (cur === node.id || node.kind === "root" ? null : node.id));
       } else if (node && node.refId) {
         const outside = p.x < 0 || p.y < 0 || p.x > w || p.y > h;
         if (outside && queueUnder(e)) {
@@ -496,6 +700,7 @@ export function MapStage({
     };
     const onPointerLeave = () => { if (!drag && hoverId) { hoverId = null; wake(); } };
     const onDblClick = (e: MouseEvent) => {
+      if (e.shiftKey) return; // two marks, not a double click
       const p = pos(e);
       const n = nodeAt(p.x, p.y, 4);
       if (!n || !n.refId) return;
@@ -521,7 +726,7 @@ export function MapStage({
     canvas.addEventListener("wheel", onWheel, { passive: false });
 
     engine.current = {
-      wake,
+      wake, relight, mark,
       // while a queue row is carried over the map, light the project under it
       aim: (cx, cy) => {
         const n = cx === null ? null : (() => { const r = canvas.getBoundingClientRect(); return nodeAt(cx - r.left, (cy ?? 0) - r.top, 10, "project"); })();
@@ -531,7 +736,7 @@ export function MapStage({
     };
     return () => {
       engine.current = null;
-      cancelAnimationFrame(raf); ro.disconnect(); mo.disconnect(); markQueue(null);
+      cancelAnimationFrame(raf); window.clearTimeout(nap); calm.removeEventListener("change", wake); ro.disconnect(); mo.disconnect(); markQueue(null);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
@@ -573,15 +778,24 @@ export function MapStage({
   const close = (
     <button type="button" className="icon-btn icon-btn--bare x" aria-label="Close" onClick={() => setSelectedId(null)}><Icon name="close" size={12} /></button>
   );
+  const flagKey = sel && (
+    <div className="acts flag">
+      <button
+        type="button" className="btn" aria-pressed={!!sel.glow} onClick={() => engine.current?.mark(sel.id)}
+        title={`${sel.glow ? "Take the mark off it" : "Mark it"}, and everything under it. Shift-click on its dot does the same`}
+      ><Icon name="star" size={12} />High priority</button>
+    </div>
+  );
   const empty = !loading && goals.length === 0 && projects.length === 0;
   // the index: a project's row, and a goal's box that takes one dropped on it
   const indexRow = (p: Project) => (
     <button
-      type="button" key={p.id} className="index-row" onClick={() => onOpenProject(p.id)} title="Open this project, or drag it to the goal it belongs under"
+      type="button" key={p.id} className="index-row" onClick={(e) => (e.shiftKey ? engine.current?.mark(`prj-${p.id}`) : onOpenProject(p.id))} title="Open this project, or drag it to the goal it belongs under"
       draggable={!p.id.startsWith("temp-")}
       onDragStart={(e) => { e.dataTransfer.setData("text/plain", p.id); e.dataTransfer.setData("x-map/project", ""); e.dataTransfer.effectAllowed = "move"; }}
     >
       <span className="t">{p.title}</span>
+      {p.priority && <Star />}
       {guessed(p.id) && <span className="fig" title="Placed by shared words. Drag it to the right goal, or settle it from its dot on the map">guess</span>}
       {p.items.length > 0 && <span className="fig">{p.items.filter(it => it.checked).length}/{p.items.length}</span>}
     </button>
@@ -670,6 +884,7 @@ export function MapStage({
             {close}
             <h3 className="name">{selGoal.title}</h3>
             <span className="meta">{underLine(selGoal.id)}</span>
+            {flagKey}
             <DoneWhen key={selGoal.id} goal={selGoal} onSave={onSaveFinish} />
             {selGoal.notes?.trim() ? <><span className="meta">From the morning routine</span><p className="note">{unscored(selGoal.notes)}</p></> : null}
             {vault ? <div className="acts"><a className="btn" href={noteUrl(vault, "Goals", selGoal.title)}>Open note</a></div> : null}
@@ -680,6 +895,7 @@ export function MapStage({
             {close}
             <h3 className="name">{selProject.title}</h3>
             <span className="meta">Project{stepsLine(selProject)}</span>
+            {flagKey}
             {goals.length > 0 && (
               <div className="under" role="group" aria-label={`The goal ${selProject.title} is under`}>
                 <span className="meta">Under</span>
@@ -716,6 +932,7 @@ export function MapStage({
             {close}
             <h3 className="name">{selStep.text || "Untitled"}</h3>
             <span className="meta">{selStep.checked ? "A finished step" : "A step"} in {selProject.title}</span>
+            {flagKey}
             <div className="acts">
               <button type="button" className="btn btn--primary" onClick={() => onOpenProject(selProject.id)}>Open the project</button>
               <button type="button" className="btn" onClick={() => { setSelectedId(null); onExtract(selProject.id, selStep.id); }}>Pull out to the queue</button>
@@ -727,6 +944,7 @@ export function MapStage({
             {close}
             <h3 className="name">{selAction.title}</h3>
             <span className="meta">{selAction.done ? "On Today, done" : "On Today"}</span>
+            {flagKey}
             {selAction.notes?.trim() ? <p className="note">{selAction.notes}</p> : null}
             <div className="acts">
               <button type="button" className="btn btn--primary" onClick={() => onOpenAction(selAction.id)}>Open the plan</button>
@@ -744,8 +962,8 @@ export function MapStage({
           <div className="pane-body">
             {goals.map(g => (
               <section key={g.id} {...takes(g.id)}>
-                <button type="button" className="index-head" aria-pressed={selectedId === g.id} onClick={() => setSelectedId(cur => (cur === g.id ? null : g.id))}>
-                  <span className="t">{g.title}</span><span className="fig">{under(g.id).length}</span>
+                <button type="button" className="index-head" aria-pressed={selectedId === g.id} onClick={(e) => (e.shiftKey ? engine.current?.mark(g.id) : setSelectedId(cur => (cur === g.id ? null : g.id)))}>
+                  <span className="t">{g.title}</span>{g.priority && <Star />}<span className="fig">{under(g.id).length}</span>
                 </button>
                 {g.finish && <p className="note">Done when {g.finish}</p>}
                 {under(g.id).map(indexRow)}
