@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isFilesHolder, listFiles } from "../blake/shared";
 
 export const revalidate = 0;
+export const maxDuration = 60; // a mark can cover the whole map, and Notion takes the rows a few at a time
 
 // Notion takes at most 2,000 characters in one piece of text, so longer text is
 // sent in pieces (never split inside an emoji). The reads below join them again.
@@ -13,13 +14,18 @@ const placedUnder = (scratch: string) => scratch.split("\n").map(line => GOAL_LI
 const inPieces = (text: string) =>
   (text.match(/[\s\S]{1,2000}(?![\uDC00-\uDFFF])/g) || []).map((content) => ({ type: "text", text: { content } }));
 
+// One step of a project, as Notion keeps it. High priority is its colour, orange,
+// which is how it reads there too, and one coloured orange there is one here.
+const toDo = (text: string, checked = false, priority = false) =>
+  ({ type: "to_do", to_do: { rich_text: inPieces(text), checked, ...(priority ? { color: "orange" } : {}) } });
+
 // A project's checklist items are stored as to_do blocks inside its Notion page.
 // Notion pages don't expose a child count, so we fetch each project's children to
 // show item counts and the hover preview. Errors are swallowed to [] so one bad
 // project never fails the whole tasks GET.
-async function fetchChecklist(token: string, pageId: string): Promise<{ id: string; text: string; checked: boolean }[]> {
+async function fetchChecklist(token: string, pageId: string): Promise<{ id: string; text: string; checked: boolean; priority: boolean }[]> {
   const headers = { Authorization: `Bearer ${token}`, "Notion-Version": "2022-06-28" };
-  const items: { id: string; text: string; checked: boolean }[] = [];
+  const items: { id: string; text: string; checked: boolean; priority: boolean }[] = [];
   try {
     let cursor: string | undefined;
     // page through ALL children (a page may hold >100 blocks) accumulating to_dos
@@ -47,6 +53,7 @@ async function fetchChecklist(token: string, pageId: string): Promise<{ id: stri
             id: b.id,
             text: (b.to_do?.rich_text || []).map((t: any) => t.plain_text).join(""),
             checked: !!b.to_do?.checked,
+            priority: /^orange/.test(b.to_do?.color || ""),
           });
         }
       }
@@ -131,10 +138,10 @@ export async function GET() {
     // today's action items, written by the Cowork routine (Type = "Action").
     // `status` is carried so a finished item can be un-finished back to where it
     // was, and `done` is what makes it render crossed off instead of disappearing.
-    const actionPages: { id: string; title: string; order: number | null; notes: string; links: string; scratch: string; status: string; done: boolean; under: string }[] = [];
+    const actionPages: { id: string; title: string; order: number | null; notes: string; links: string; scratch: string; status: string; done: boolean; under: string; priority: boolean }[] = [];
     // big goals (Type = "Goal"): Notes is the morning routine's word on how each
     // is going, and Scratch is Knox's own line for what finished means
-    const goals: { id: string; title: string; order: number | null; notes: string; finish: string }[] = [];
+    const goals: { id: string; title: string; order: number | null; notes: string; finish: string; priority: boolean }[] = [];
     // the daily one-liner on how everything fits together (Type = "Brief"),
     // rewritten by the morning routine; the banner renders it verbatim
     let brief = "";
@@ -167,6 +174,8 @@ export async function GET() {
       // saved reference links, one per line as "label|url"
       const links = ((page.properties as any)["Links"]?.rich_text || []).map((t: any) => t.plain_text).join("");
 
+      const priority = !!(page.properties as any)["Priority"]?.checkbox;
+
       // Clients are tagged with the Type select (status options can't be
       // created via the API, but select options can)
       const typeProp = (page.properties as any)["Type"];
@@ -183,12 +192,12 @@ export async function GET() {
           (Object.values(page.properties).find((p: any) => p.type === "status") as any)?.status?.name || "";
         // scratch = Knox's own notes on the item; Notes stays the routine's why-line
         const scratch = textOf((page.properties as any)["Scratch"]);
-        actionPages.push({ id: page.id, title, order, notes, links, scratch, status: actionStatus, done: actionStatus === "Complete", under: placedUnder(scratch) });
+        actionPages.push({ id: page.id, title, order, notes, links, scratch, status: actionStatus, done: actionStatus === "Complete", under: placedUnder(scratch), priority });
         return;
       }
       if (typeProp?.select?.name === "Goal") {
         const finish = textOf((page.properties as any)["Scratch"]);
-        goals.push({ id: page.id, title, order, notes, finish });
+        goals.push({ id: page.id, title, order, notes, finish, priority });
         return;
       }
       if (typeProp?.select?.name === "Brief") {
@@ -198,7 +207,6 @@ export async function GET() {
 
       const statusProp = Object.values(page.properties).find((p: any) => p.type === "status") as any;
       const status = statusProp?.status?.name || "";
-      const priority = !!(page.properties as any)["Priority"]?.checkbox;
 
       const under = placedUnder(textOf((page.properties as any)["Scratch"]));
       if (status === "Short Term") shortTerm.push({ id: page.id, title, priority, order, notes, links, under });
@@ -400,11 +408,7 @@ export async function POST(request: Request) {
           "Notion-Version": "2022-06-28",
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          children: [
-            { type: "to_do", to_do: { rich_text: inPieces(text.trim()), checked: false } },
-          ],
-        }),
+        body: JSON.stringify({ children: [toDo(text.trim(), false, !!body.priority)] }),
       });
 
       if (!notionRes.ok) {
@@ -491,6 +495,35 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true });
     }
 
+    // Mark rows and steps high priority, or take the mark off. One press on the map
+    // covers a dot and all it holds, so they come together: three at a time, which is
+    // the pace Notion asks for, and the ones that did not take are named.
+    if (action === "setMarks") {
+      const { pages = [], steps = [], on } = body;
+      const ids = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 200 && v.every((x) => typeof x === "string" && /^[\w-]{1,64}$/.test(x));
+      if (typeof on !== "boolean" || !ids(pages) || !ids(steps)) return NextResponse.json({ error: "Invalid marks" }, { status: 400 });
+      const jobs = [
+        ...pages.map((pid) => ({ id: pid, at: `pages/${pid}`, body: { properties: { Priority: { checkbox: on } } } })),
+        ...steps.map((bid) => ({ id: bid, at: `blocks/${bid}`, body: { to_do: { color: on ? "orange" : "default" } } })),
+      ];
+      const failed: string[] = [];
+      const send = async (job: (typeof jobs)[number]) => {
+        for (let turn = 0; turn < 3; turn++) {
+          const r = await fetch(`https://api.notion.com/v1/${job.at}`, {
+            method: "PATCH", headers: { Authorization: `Bearer ${token}`, "Notion-Version": "2022-06-28", "Content-Type": "application/json" }, body: JSON.stringify(job.body),
+          }).catch(() => null);
+          if (r?.ok) return true;
+          if (r && ![409, 429].includes(r.status) && r.status < 500) return false; // refused: asking again won't change that
+          if (turn < 2) await new Promise((res) => setTimeout(res, Math.min((Number(r?.headers.get("retry-after")) || 1) * 1000, 3000)));
+        }
+        return false;
+      };
+      await Promise.all([0, 1, 2].map(async () => {
+        for (let job = jobs.shift(); job; job = jobs.shift()) if (!(await send(job))) failed.push(job.id);
+      }));
+      return NextResponse.json({ success: !failed.length, failed });
+    }
+
     // Merge one task/project INTO another: append the source's title (and its
     // checklist items) as to_do blocks in the target page, then archive the source.
     if (action === "mergeInto") {
@@ -500,11 +533,8 @@ export async function POST(request: Request) {
       }
 
       const children = [
-        { type: "to_do", to_do: { rich_text: inPieces(String(title || "Untitled")), checked: false } },
-        ...(Array.isArray(items) ? items : []).map((it: any) => ({
-          type: "to_do",
-          to_do: { rich_text: inPieces(String(it?.text || "")), checked: !!it?.checked },
-        })),
+        toDo(String(title || "Untitled"), false, !!body.priority),
+        ...(Array.isArray(items) ? items : []).map((it: any) => toDo(String(it?.text || ""), !!it?.checked, !!it?.priority)),
       ];
 
       const appendRes = await fetch(`https://api.notion.com/v1/blocks/${targetId}/children`, {
@@ -597,16 +627,13 @@ export async function POST(request: Request) {
       const { projectId, items, oldIds } = body;
       if (!projectId || !Array.isArray(items)) return NextResponse.json({ error: "Missing projectId or items" }, { status: 400 });
       const H = { Authorization: `Bearer ${token}`, "Notion-Version": "2022-06-28", "Content-Type": "application/json" };
-      const children = items.map((it: any) => ({
-        type: "to_do",
-        to_do: { rich_text: inPieces(String(it?.text || "")), checked: !!it?.checked },
-      }));
+      const children = items.map((it: any) => toDo(String(it?.text || ""), !!it?.checked, !!it?.priority));
       const appendRes = await fetch(`https://api.notion.com/v1/blocks/${projectId}/children`, {
         method: "PATCH", headers: H, body: JSON.stringify({ children }),
       });
       if (!appendRes.ok) return NextResponse.json({ error: await appendRes.json() }, { status: appendRes.status });
       const appendJson = await appendRes.json();
-      const newItems = (appendJson.results || []).map((b: any, i: number) => ({ id: b.id, text: items[i]?.text || "", checked: !!items[i]?.checked }));
+      const newItems = (appendJson.results || []).map((b: any, i: number) => ({ id: b.id, text: items[i]?.text || "", checked: !!items[i]?.checked, priority: !!items[i]?.priority }));
       if (Array.isArray(oldIds)) {
         await Promise.all(oldIds.map((bid: string) =>
           fetch(`https://api.notion.com/v1/blocks/${bid}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}`, "Notion-Version": "2022-06-28" } }).catch(() => {})
@@ -627,6 +654,7 @@ export async function POST(request: Request) {
         body: JSON.stringify({ parent: { database_id: dbId }, properties: {
           Name: { title: inPieces(text.trim() || "Untitled") },
           Status: { status: { name: "Short Term" } },
+          ...(body.priority ? { Priority: { checkbox: true } } : {}),
         } }),
       });
       if (!createRes.ok) return NextResponse.json({ error: await createRes.json() }, { status: createRes.status });
