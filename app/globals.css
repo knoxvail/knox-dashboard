@@ -351,11 +351,20 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .today-card[data-over="left"] { box-shadow: inset 2px 0 0 var(--color-accent); }
 .today-card[data-over="right"] { box-shadow: inset -2px 0 0 var(--color-accent); }
 .today-card .n { align-self: stretch; padding-top: calc(var(--space-2xs) + 0.3rem); border-right: 1px solid var(--rim-item); text-align: center; font-family: var(--font-display); font-size: var(--text-md); line-height: 1.35; font-variant-numeric: lining-nums; color: var(--color-muted); }
-.today-card:first-child .n { color: var(--color-accent); }
+.today-card.is-next .n { color: var(--color-accent); }
+.today-card .n svg { vertical-align: -0.05em; }
+.today-card.is-done .n { color: var(--color-muted); }
+.today-card .t .note-mark { margin: 0 0 0 0.45em; vertical-align: 0.12em; }
 .cc-main:has(.today-card) [data-pane="queue"] .task-row:first-of-type::before { color: var(--color-muted); }
 .today-card .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: calc(var(--space-2xs) * 2) var(--space-xs) calc(var(--space-2xs) * 2) calc(var(--space-xs) + var(--space-2xs)); font-size: var(--text-md); line-height: 1.35; color: var(--color-ink); overflow-wrap: anywhere; }
 .today-card > button { margin: var(--space-2xs) var(--space-2xs) 0 0; }
-.today-card.is-done .t { color: var(--color-muted); text-decoration: line-through; text-decoration-color: var(--color-muted-2); }
+.today-card.is-done .t { color: var(--color-muted); }
+/* the head: what is left, in a figure, and the clear for what is done */
+.today-count { display: inline-flex; align-items: baseline; gap: 0.35em; white-space: nowrap; }
+.today-count .fig { margin-right: 0; }
+.today-count .unit { font-size: var(--text-sm); color: var(--color-muted); }
+.today-count .over { margin-left: 0.4em; font-family: var(--font-display); font-size: var(--text-sm); font-variant-numeric: lining-nums; color: var(--color-muted-2); }
+.today-clear { padding: 0 var(--space-xs); font-size: var(--text-sm); white-space: nowrap; }
 /* On a wide board it is a strip: the title, then the items three across, and a
    second row from the fourth on, so a long title has room. The cells are ruled
    apart like the tabs above them; the outer lines run off the edge of the strip.
@@ -366,6 +375,12 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
   .cc-main > .cc-today { --row: calc(var(--pane-head-h) - 1px); flex-direction: row; }
   .cc-today > .pane-head { flex: 0 0 var(--cell); align-items: flex-start; min-height: var(--row); border-right: 1px solid var(--glass-rim); border-bottom: 0; }
   .cc-today > .pane-head > * { display: flex; align-items: center; min-height: var(--row); }
+  /* the title and what is left share the first line; the clear, when there
+     is something to clear, takes a short second line under the title */
+  .cc-today > .today-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--row) auto; align-content: start; gap: 0 var(--space-sm); }
+  .cc-today > .today-head > .side { display: contents; }
+  .cc-today > .today-head .today-count { grid-row: 1; grid-column: 2; align-self: center; }
+  .cc-today > .today-head .today-clear { grid-row: 2; grid-column: 1 / -1; justify-self: start; min-height: 1.5rem; margin: calc(var(--space-2xs) * -1) 0 var(--space-2xs); }
   .cc-today-drop { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 0; margin: 0 -1px -1px 0; padding: 0; overflow: hidden; }
   .cc-today-drop > .pane-empty { grid-column: 1 / -1; line-height: var(--row); padding: 0 var(--pad); }
   .cc-today-drop > .today-card { min-height: var(--pane-head-h); border-width: 0 1px 1px 0; }
@@ -388,6 +403,7 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 @media (hover: hover) {
   .js .task-row > .row-action, .js .today-card > .row-action { position: absolute; top: var(--space-2xs); right: var(--space-2xs); margin: 0; background-color: var(--color-paper-2); box-shadow: -6px 0 8px var(--color-paper-2); }
   @media (width > 75rem) and (height > 40rem) { .js .today-card > .row-action { top: calc((var(--row) - 30px) / 2); } }
+  .js .today-card.is-done > .row-action { border-color: var(--color-success-rule); color: var(--color-success); }
   .js .task-row > .row-action:nth-last-child(2), .js .task-row > .is-on ~ .row-action { right: calc(var(--space-2xs) * 2 + 30px); }
 }
 
