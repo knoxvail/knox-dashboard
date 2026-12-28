@@ -12,6 +12,30 @@ const SOUNDS: [(&str, &str); 4] = [
   ("key_click", "sounds/key-click.wav"),
 ];
 
+// The app's own commands, the top bar tools (src/island/mod.rs). Listing them
+// here makes an allow-<name> permission for each, and once an app declares
+// its commands, a command runs only where a capability grants it
+// (capabilities/default.json).
+const COMMANDS: &[&str] = &[
+  "island_hello",
+  "island_rev",
+  "clip_list",
+  "clip_copy",
+  "clip_pin",
+  "clip_remove",
+  "clip_clear",
+  "clip_clean",
+  "grab_text",
+  "shelf_list",
+  "shelf_save",
+  "shelf_open",
+  "shelf_show",
+  "shelf_remove",
+  "shelf_drag",
+  "launch_list",
+  "launch",
+];
+
 fn main() {
   println!("cargo::rerun-if-changed=sounds");
   for (name, file) in SOUNDS {
@@ -20,5 +44,6 @@ fn main() {
       println!("cargo::rustc-cfg={name}");
     }
   }
-  tauri_build::build()
+  let attributes = tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(COMMANDS));
+  tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }

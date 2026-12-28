@@ -1,0 +1,181 @@
+/* The deck, fuller (app/_board/deck.tsx). On a wide window it is one slab
+   ruled into two rows, and every line in it stands on the strip's own
+   measures, so it runs straight on down the bar and the board: the date ends
+   where Board ends, the readings sit in cells a tab wide, and at the right the
+   sound keys stand over the player's keys, the volume over the volume. The
+   clock in the middle is as it was. Each reading and each key is its own
+   faint box: --glass-rim between the groups and around the keys, --rim-item
+   between the readings of a group. */
+
+/* ---- Every width -------------------------------------------------------- */
+
+.dk-fig { font-family: var(--font-display); font-weight: 400; font-variant-numeric: lining-nums tabular-nums; }
+.dk-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); font-weight: 500; line-height: 1.3; color: var(--color-muted); }
+.dk-value { display: flex; align-items: baseline; gap: var(--space-2xs); min-width: 0; max-width: 100%; white-space: nowrap; color: var(--color-ink); }
+.dk-value .dk-fig { font-size: var(--text-md); line-height: 1.2; }
+.dk-change, .dk-unit { font-size: var(--text-xs); color: var(--color-muted); }
+.dk-value .dk-words { min-width: 0; margin-left: calc(-1 * var(--space-2xs)); overflow: hidden; text-overflow: ellipsis; font-size: 1rem; color: var(--color-ink-2); }
+.dk-cell { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 1px; min-width: 0; }
+
+/* the date: the day's name large in the figure face, the date under it, then
+   the week of the year and the quarter */
+.dk-date { display: flex; flex-direction: column; justify-content: center; min-width: 0; white-space: nowrap; }
+.dk-weekday { font-family: var(--font-display); font-size: 2.25rem; font-weight: 400; line-height: 1; color: var(--color-ink); }
+.dk-day { margin-top: var(--space-2xs); font-size: 1rem; line-height: 1.25; color: var(--color-ink-2); }
+.dk-week { font-size: var(--text-xs); line-height: 1.3; color: var(--color-muted); }
+
+/* the weather is the one reading that is also a key: it asks for the city */
+.dk-wx-key { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 1px; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out); }
+.dk-wx-key:hover { background: var(--color-wash-2); }
+.dk-wx-key:focus-visible { outline-offset: -3px; }
+.dk-set { font-size: 1rem; color: var(--color-ink-2); text-decoration: underline; text-decoration-color: var(--color-rule-3); text-underline-offset: 0.2em; }
+
+/* what opens from the deck: the board's denser frosted box, square */
+.dk-pop { position: absolute; z-index: var(--z-dropdown); color: var(--color-ink); background-color: var(--glass-2); border: 1px solid var(--rim-section); -webkit-backdrop-filter: var(--frost); backdrop-filter: var(--frost); }
+.dk-city { top: 100%; left: 0; display: grid; gap: var(--space-xs); width: 20rem; padding: var(--space-sm); }
+.dk-city-ask { display: grid; gap: var(--space-2xs); }
+.dk-city-ask label { font-size: var(--text-sm); font-weight: 500; color: var(--color-ink-2); }
+.dk-city-row { display: flex; gap: var(--space-xs); }
+.dk-city-row .field { flex: 1; font-size: 1rem; }
+.dk-city-row .btn:disabled { cursor: progress; } /* busy finding the place, not refused */
+.dk-city-list { display: flex; flex-direction: column; gap: var(--stack); margin: 0; padding: 0; list-style: none; }
+.dk-city-list button { display: grid; width: 100%; padding: var(--space-2xs) var(--space-xs); border: 1px solid var(--rim-item); background: var(--fill-item); color: var(--color-ink); font: inherit; text-align: left; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out); }
+.dk-city-list button:hover { background: var(--color-wash-2); border-color: var(--glass-rim); }
+.dk-city-list .t { font-size: 1rem; line-height: 1.3; }
+.dk-city-list .sub { font-size: var(--text-sm); line-height: 1.3; color: var(--color-muted); }
+.dk-note { margin: 0; max-width: none; font-size: var(--text-sm); line-height: 1.45; color: var(--color-muted); }
+.dk-pop-x { justify-self: end; }
+
+/* the focus timer: a small key off the clock's top right, as AM or PM is off
+   its foot. It shows the minutes left while it runs. */
+.dk-focus { position: relative; z-index: var(--z-dropdown); }
+.dk-focus-key { display: inline-flex; align-items: center; gap: var(--space-2xs); height: 32px; padding: 0 var(--space-xs); border: 1px solid var(--glass-rim); background: transparent; color: var(--color-muted); font: 500 var(--text-sm)/1 var(--font-body); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out); }
+.dk-focus-key .dk-fig { font-size: var(--text-md); color: var(--color-ink); }
+.dk-focus-key:hover { background: var(--color-wash-2); border-color: var(--glass-hi); color: var(--color-ink); }
+.dk-focus-key[aria-pressed="true"] { background: var(--color-wash-3); border-color: var(--glass-hi); color: var(--color-ink-2); }
+.dk-menu { top: calc(100% + var(--space-2xs)); left: 0; display: flex; flex-direction: column; min-width: 10rem; padding: var(--space-2xs); }
+.dk-menu button { display: flex; align-items: baseline; gap: var(--space-2xs); min-height: 36px; padding: 0 var(--space-xs); border: 0; background: none; color: var(--color-ink-2); font: 400 1rem/1 var(--font-body); text-align: left; white-space: nowrap; cursor: pointer; }
+.dk-menu button:hover, .dk-menu button:focus-visible { background: var(--color-wash-2); color: var(--color-ink); }
+.dk-menu button:focus-visible { outline-offset: -2px; }
+.dk-wx-key:active, .dk-focus-key:active, .dk-menu button:active, .dk-city-list button:active { background: var(--color-wash-3); }
+
+/* the add field, with the answer to any math at its end */
+.dk-add { position: relative; display: flex; min-width: 0; }
+.dk-add input { flex: 1; min-width: 0; min-height: var(--ctl-h); padding: 0 var(--space-sm); border: 1px solid var(--glass-rim); background: var(--color-wash); color: var(--color-ink); font: 400 1rem/1.3 var(--font-body); transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
+.dk-add input:hover { background: var(--color-wash-2); }
+.dk-add input:focus-visible { outline-offset: -2px; }
+.dk-said { position: absolute; top: 0; right: var(--space-sm); bottom: 0; display: flex; align-items: center; gap: var(--space-2xs); max-width: 62%; overflow: hidden; white-space: nowrap; pointer-events: none; font-size: 1rem; color: var(--color-ink); }
+.dk-said:empty { display: none; }
+.dk-said .dk-fig { font-size: var(--text-md); }
+.dk-said span { color: var(--color-ink-2); }
+.dk-said[data-flash] { font-size: var(--text-sm); color: var(--color-muted); }
+
+/* the desktop app's tools come in here (island-tools.tsx). Nothing shows in a browser. */
+.dk-island { display: flex; align-items: center; min-width: 0; }
+.dk-island:empty { display: none; }
+
+/* ---- Wide: one slab in two rows ------------------------------------------ */
+
+@media (width > 75rem) and (height > 40rem) {
+  .cc .cc-deck { padding: 0; }
+  .cc .cc-deck > .dk-left { grid-column: 1; grid-row: 1; }
+  .cc .cc-deck > .cc-clock { grid-column: 2; grid-row: 1; align-self: center; }
+  .cc .cc-deck > .dk-right { grid-column: 3; grid-row: 1; }
+  .dk-left, .dk-right { align-self: stretch; min-width: 0; }
+
+  /* The left: the date in a cell as wide as Board, then the readings in cells
+     a tab wide. With room for it, the rates and the census, then the weather
+     and the two clocks. With less, the weather over the rates and the census,
+     and the clocks wait for a wider window. */
+  .dk-left { display: grid; grid-template-rows: calc(var(--deck-h) / 2) minmax(0, 1fr); grid-template-columns: calc(var(--side) - var(--tab)) var(--tab) var(--tab) minmax(0, 1fr); grid-template-areas: "date wx wx wx" "date tenyr sofr cen"; }
+  .dk-date { grid-area: date; padding: 0 var(--space-sm) 0 var(--pad); }
+  .dk-tenyr { grid-area: tenyr; }
+  .dk-sofr { grid-area: sofr; }
+  .dk-cen { grid-area: cen; }
+  .dk-wx { grid-area: wx; }
+  .dk-nash { grid-area: nash; }
+  .dk-boise { grid-area: boise; }
+  .dk-nash, .dk-boise { display: none; }
+  .dk-left > .dk-cell { padding: 0 var(--space-sm) 0 var(--pad); border-left: 1px solid var(--rim-item); }
+  .dk-left > .dk-wx { padding: 0; }
+  .dk-wx-key { height: 100%; padding: 0 var(--space-sm) 0 var(--pad); }
+  .dk-left > .dk-wx, .dk-left > .dk-tenyr { border-left-color: var(--glass-rim); }
+  .dk-left > .dk-tenyr, .dk-left > .dk-sofr, .dk-left > .dk-cen { border-top: 1px solid var(--rim-item); }
+
+  /* The right: the add field, and the keys in a row of their own, the sound
+     keys and the volume over the player's. The app's tools take the top row
+     beside the field. */
+  .dk-right { display: grid; grid-template-rows: calc(var(--deck-h) / 2) minmax(0, 1fr); grid-template-columns: 14.5rem minmax(0, 1fr); grid-template-areas: "add isl" "room room"; padding-left: 3.5rem; }
+  .dk-island { grid-area: isl; container: island / inline-size; margin-right: calc(var(--winkeys-w, 0px) + var(--space-sm)); }
+  .dk-add { grid-area: add; }
+  .dk-add input { min-height: 0; border-width: 0 1px; }
+  .dk-room { grid-area: room; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: repeat(3, minmax(max-content, 1fr)) repeat(3, minmax(0, var(--bar-h))) minmax(0, var(--level)); border-top: 1px solid var(--glass-rim); }
+
+  /* The keys that were on the deck, square to the row. Clicks, the colourway
+     and Refresh first, then the sound keys. Where there are no sound keys (a
+     browser), the three stand where those would be, over the player's keys. */
+  .cc .dk-room > .btn, .cc .dk-room > .bank > .btn { grid-row: 1; height: 100%; min-width: 0; min-height: 0; margin: 0; padding: 0 var(--space-xs); border: 0; border-left: 1px solid var(--glass-rim); }
+  .cc .dk-room > .btn::before, .cc .dk-room > .bank > .btn::before { inset: 0; }
+  .cc .dk-room .btn:hover, .cc .dk-room .btn[aria-pressed="true"] { border-color: var(--glass-rim); }
+  .cc .dk-room > .btn:focus-visible, .cc .dk-room > .bank > .btn:focus-visible { outline-offset: -3px; }
+  .dk-room > .btn:not(.dk-theme, .dk-refresh) { grid-column: 1; }
+  .dk-room > .dk-theme { grid-column: 2; }
+  .dk-room > .dk-refresh { grid-column: 3; }
+  .dk-refresh .word { display: none; }
+  .dk-room:not(:has(> .bank)) > .btn:not(.dk-theme, .dk-refresh) { grid-column: 4; }
+  .dk-room:not(:has(> .bank)) > .dk-theme { grid-column: 5; }
+  .dk-room:not(:has(> .bank)) > .dk-refresh { grid-column: 6; }
+  .cc .dk-room > .bank { grid-column: 4 / -1; grid-row: 1; display: grid; grid-template-columns: subgrid; }
+  .cc .dk-room > .bank > .level { width: auto; margin: 0; padding: 0 var(--space-md); gap: var(--space-sm); border: 0; border-left: 1px solid var(--glass-rim); }
+  .cc .dk-room > .bank > .level label { display: flex; }
+  .cc .dk-room > .bank > .level .fader { flex: 1; min-width: 0; }
+
+  /* In a browser the app's tools show nothing, and the field has the top row. */
+  .dk-right:has(> .dk-island:empty) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "add" "room"; }
+  .dk-right:has(> .dk-island:empty) .dk-add input { border-width: 0 0 0 1px; }
+
+  /* the focus key hangs off the clock's top right without moving it */
+  .dk-focus { grid-column: 2; grid-row: 1; justify-self: end; align-self: start; margin-top: var(--space-xs); transform: translateX(calc(100% + var(--space-sm))); }
+
+  /* With the room for it, the clocks come in at the left, and the app's tools
+     have the whole top row at the right: a strip up to 620px wide that ends
+     clear of the window keys. The field then sits in the row under them, in
+     front of the keys. */
+  @media (min-width: 118rem) {
+    .dk-left { grid-template-columns: calc(var(--side) - var(--tab)) repeat(4, var(--tab)); grid-template-areas: "date tenyr sofr wx wx" "date cen cen nash boise"; }
+    .dk-nash, .dk-boise { display: flex; }
+    .dk-left > .dk-tenyr, .dk-left > .dk-sofr, .dk-left > .dk-wx { border-top: 0; }
+    .dk-left > .dk-cen, .dk-left > .dk-nash, .dk-left > .dk-boise { border-top: 1px solid var(--rim-item); }
+    .dk-left > .dk-cen, .dk-left > .dk-nash { border-left-color: var(--glass-rim); }
+    .dk-left > .dk-sofr { border-left-color: var(--rim-item); }
+    .dk-left > .dk-wx, .dk-left > .dk-boise { border-right: 1px solid var(--glass-rim); }
+
+    .dk-right, .dk-right:has(> .dk-island:empty) { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "isl isl" "add room"; }
+    .dk-island { justify-self: start; width: min(38.75rem, 100% - var(--winkeys-w, 0px) - var(--space-sm)); margin-right: 0; }
+    .dk-add input, .dk-right:has(> .dk-island:empty) .dk-add input { border-width: 1px 0 0 1px; }
+  }
+}
+
+/* ---- Narrow or short: the deck wraps, as the board does --------------------- */
+
+@media (max-width: 75rem), (max-height: 40rem) {
+  .cc .cc-deck > .dk-left { grid-column: 1; grid-row: 1; }
+  .cc .cc-deck > .cc-clock { grid-column: 2; grid-row: 1; }
+  .cc .cc-deck > .dk-right { grid-column: 1; grid-row: 2; }
+  .cc .cc-deck > .dk-focus { grid-column: 2; grid-row: 2; justify-self: end; align-self: center; }
+  .dk-left { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-lg); }
+  .dk-left > .dk-cell[data-empty] { display: none; }
+  .dk-right { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); min-width: 0; }
+  .dk-island { flex: 1 1 100%; }
+  .dk-add { flex: 1 1 16rem; }
+  .dk-room { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+}
+@media (max-width: 48rem) {
+  .cc .cc-deck > .cc-clock { grid-column: 1; grid-row: 2; }
+  .cc .cc-deck > .dk-focus { grid-column: 1; grid-row: 3; justify-self: start; }
+  .cc .cc-deck > .dk-right { grid-column: 1; grid-row: 4; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dk-wx-key, .dk-city-list button, .dk-focus-key, .dk-add input { transition: none; }
+}

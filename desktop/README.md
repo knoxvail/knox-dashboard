@@ -303,18 +303,96 @@ noise starts at 70%, which is its match. All the way up is 6 dB over it. The
 page remembers where each slider was left. To change where one starts, edit its
 `at` there and deploy the site; the app does not need a rebuild.
 
+## Top bar tools
+
+The board's top bar has five everyday tools. The page draws them (`app/`);
+this app does the work, in `src-tauri/src/island/`. They exist only in the
+app. The page first asks for them (`island_hello`); a browser, or an app older
+than the page, does not answer, and the page leaves them out.
+
+- **Clipboard history.** The app watches the clipboard and keeps what is
+  copied: text, images and file lists, newest first. Picking one puts it back
+  on the clipboard, text as plain text. Pinned items stay until they are
+  unpinned. The rest go after three days or once there are more than 40, and
+  only the 10 newest images keep the full picture; older ones keep their
+  thumbnail. A copy that its program marks as private is never kept. Password
+  managers do this, with the clipboard formats
+  `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`,
+  or `CanIncludeInClipboardHistory` set to 0.
+- **Clean paste.** Takes the newest text in the history and puts it back
+  together: lines that a PDF or a narrow column broke apart are joined, a word
+  split with a hyphen is made whole, and blank lines, list items and the line
+  after a colon keep their breaks. The result goes on the clipboard as plain
+  text and becomes the newest item.
+- **Grab text.** Opens Windows' own snip overlay, the one Win+Shift+S opens,
+  and waits 60 seconds for the snip. Windows' own text recognition reads it,
+  in the languages of the Windows profile, and the text goes on the clipboard
+  and into the history. If no text is found, the snip stays in the history as
+  an image. Windows installs the recognizer with each language (Settings >
+  Time & language > Language & region).
+- **Shelf.** A folder for files kept at hand, `%USERPROFILE%\Shelf`, made on
+  first start. The page shows it with the three newest files in Downloads.
+  Dropping a file on the shelf copies it into the folder; a name already there
+  gets " (2)". From the page a file can be opened, shown in Explorer, dragged
+  out as the real file, or sent to the Recycle Bin. Files in Downloads are
+  only listed, never removed. Programs and scripts on the shelf do not open
+  from the page; Show in folder opens Explorer, where they can be run.
+- **Launch keys.** Links and files that open with one press, from a list in
+  `%USERPROFILE%\.dashboard\launch.json`. The app reads it on every call and
+  never writes it, so to change the keys, edit the file:
+
+  ```json
+  {
+    "items": [
+      { "label": "Report", "target": "C:/path/to/report.xlsx" },
+      { "label": "Team site", "target": "https://example.com" }
+    ]
+  }
+  ```
+
+  An https link opens in the default browser, and a file or folder opens with
+  its default program (`/` and `\` both work in paths). Anything else is
+  refused: plain http, other kinds of link, relative paths, and paths that are
+  not there. A file the app cannot read shows no keys.
+
+| What | Where |
+| --- | --- |
+| Clipboard history | `%LOCALAPPDATA%\app.knox.dashboard\clip\`, encrypted |
+| Shelf | `%USERPROFILE%\Shelf` |
+| Newest downloads | the Downloads folder, as Windows knows it |
+| Launch keys | `%USERPROFILE%\.dashboard\launch.json` |
+
+The clipboard history never leaves the computer. It is encrypted with
+Windows' DPAPI for the signed-in account, so only that account on this
+computer can read it, and it is kept under about 50 MB.
+
+**What the website gets.** These tools make no network requests. The page
+gets, inside the window, only what it draws: the first 120 characters of a
+copied text, small thumbnails, file names, sizes and dates, and launch key
+labels. Full clipboard contents, file contents, folders and paths, and launch
+targets stay in the app; the page names items by opaque ids, and the app
+accepts no path from it. Keep it that way on the page's side: none of what it
+gets should go into a request to the site.
+
+For tests, environment variables point the tools elsewhere:
+`DASHBOARD_SHELF_DIR`, `DASHBOARD_DOWNLOADS_DIR` and `DASHBOARD_LAUNCH_FILE`
+replace the three places above, and `DASHBOARD_GRAB_NO_OVERLAY` makes grab
+text wait for an image without opening the overlay.
+
 ## What is set up
 
 - Links that open a new tab, such as Open in Gmail, go to the default browser.
   `src-tauri/src/lib.rs` does this. For it to work the window has
   `"create": false` in the config and is opened from that file, so leave that
   key as it is.
-- The page gets window commands and nothing else.
-  `src-tauri/capabilities/default.json` lists them: drop the title bar, show,
-  minimize, maximize, close, drag. Tauri counts the hosted site as the app's
-  own page, so anything added there is handed to that site; keep it to what
-  the window needs. The sounds and the back key reach the page through
-  scripts the window runs on load, not through commands.
+- The page gets window commands and the top bar tools' commands, nothing
+  else. `src-tauri/capabilities/default.json` lists them: drop the title bar,
+  show, minimize, maximize, close, drag, and each tool command by name.
+  `src-tauri/build.rs` declares the app's commands, so a command that is not
+  granted there cannot run. Tauri counts the hosted site as the app's own
+  page, so anything added there is handed to that site; keep it to what the
+  window needs. The sounds and the back key reach the page through scripts
+  the window runs on load, not through commands.
 - `"dragDropEnabled": false` turns off Tauri's own file-drop handling. With it
   on, drag and drop inside the page does not work on Windows.
 - The app keeps its own cookies and storage, apart from the browser. Gmail and

@@ -3,6 +3,11 @@ use std::time::Duration;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
 
+// The top bar tools: clipboard history, clean paste, grab text, the shelf and
+// launch keys (see src/island/mod.rs and the README).
+#[cfg(windows)]
+mod island;
+
 // The dashboard's own addresses: the hosted site, and the dev server that a
 // debug build loads instead.
 const DASHBOARD_HOSTS: [&str; 3] = ["knox-dashboard-pnsj.vercel.app", "localhost", "127.0.0.1"];
@@ -177,8 +182,17 @@ pub fn run() {
       }
     }));
   }
+  // The top bar tools' commands. Each is granted by name in
+  // capabilities/default.json; build.rs declares them so none is open by
+  // default.
+  #[cfg(windows)]
+  {
+    builder = builder.invoke_handler(island::handler());
+  }
   builder
     .setup(|app| {
+      #[cfg(windows)]
+      island::start(app);
       let handle = app.handle().clone();
       // The window is described in tauri.conf.json with "create": false, so
       // Tauri does not open it by itself. It is built here from that same
