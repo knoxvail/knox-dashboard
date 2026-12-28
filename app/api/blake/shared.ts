@@ -134,10 +134,16 @@ export function itemFromPage(page: any, files: BucketFile[]): BucketItem | null 
   const titleProp = Object.values(page.properties || {}).find((p: any) => p.type === "title") as any;
   const title = plain(titleProp?.title).trim();
   const notes = plain((page.properties as any)?.["Notes"]?.rich_text).trim();
+  // A bucket row keeps its whole line in Notes, so Notes starts with the
+  // title. Rows from before the Bucket kept other text there (planning
+  // notes that were never the item's own), so they show their title only.
+  // A row of files with no line has a title made from the file names,
+  // which is not shown as a note.
   const head = title.replace(/…$/, "");
-  const note = notes
-    ? (notes.startsWith(head) ? notes : `${title}\n${notes}`)
-    : (files.length ? "" : title);
+  const named = rowTitle("", files.map((f) => f.name));
+  const note = notes && notes.startsWith(head)
+    ? notes
+    : (files.length && !notes && title === named ? "" : title);
   if (!note && !files.length) return null;
   const by: Side = (page.properties as any)?.["Side"]?.select?.name === "K" ? "K" : "B";
   return { id: page.id, by, note, files, created: page.created_time || "" };
