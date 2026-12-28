@@ -273,8 +273,8 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .fader--line::-moz-range-thumb { background: var(--color-accent); }
 .fader--line:disabled { cursor: default; }
 
-/* The board. Down the left, Blake's box and the queue share the column by what is
-   in them: his is only as tall as it needs, the queue takes the rest, and when
+/* The board. Down the left, the Bucket and the queue share the column by what is
+   in them: the Bucket is only as tall as it needs, the queue takes the rest, and when
    both are full they get half each. Today runs across the top beside them, only
    as tall as it needs. The map starts under it and goes all the way down. So does
    the column beside it, as wide as the player's keys above: the calendar, as tall

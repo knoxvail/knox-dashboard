@@ -17,12 +17,11 @@ export type ActionItem = { id: string; title: string; notes?: string; plan?: str
 // how it is going; `finish` is what done means, and only Knox writes that. No
 // goal carries a score: nobody else can say how far along it is.
 export type Goal = { id: string; title: string; notes?: string; finish?: string; order?: number | null; priority?: boolean };
-// one of Blake's requests (Dashboard = "Blake" in the tasks DB), added from his
-// app; `response` is Knox's written reply, kept in the row's Response property
-export type BlakeItem = { id: string; title: string; notes?: string; done: boolean; response?: string; side?: "B" | "K"; created?: string };
-export type BlakeFile = { id: string; name: string; url: string; kind: "image" | "file" | "link"; created?: string };
-// something queued to go to Blake before it is sent: a picked file or a pasted link
-export type Pending = File | { link: string };
+// The bucket Knox and Blake share (/api/blake): files, links and short notes
+// either of them put in. `by` says who: K from this board, B from Blake's page.
+// `note` is "" when there is none; a note on its own has no files.
+export type BucketFile = { id: string; name: string; url: string; kind: "file" | "image" | "link" };
+export type BucketItem = { id: string; by: "K" | "B"; note: string; files: BucketFile[]; created: string };
 export type Verse = { ref: string; text: string };
 export type Email = { id: string; from: string; subject: string; date: string; link: string; at?: string }; // at: when it was sent, to the second
 // A message's day, worked out in the browser. The server keeps London time, where
@@ -48,7 +47,7 @@ export const PANES: { key: PaneKey; name: string }[] = [
   { key: "queue", name: "Queue" },
   { key: "map", name: "Map" },
   { key: "mail", name: "Mail" },
-  { key: "blake", name: "Blake" },
+  { key: "blake", name: "Bucket" }, // the key is older than the name, and saved layouts know it
   { key: "calendar", name: "Calendar" },
   { key: "music", name: "Music" },
 ];
@@ -195,17 +194,22 @@ export function readVault(): string {
 
 // ---- The board, kept on the device --------------------------------------------
 // The last board that loaded is kept here, so the next visit paints at once
-// and the fresh rows replace it when they land.
+// and the fresh rows replace it when they land. The bucket reads apart from the
+// rest, so each writes its own part and keeps what the other last wrote.
 const CACHE_KEY = "knox_board_v1";
-export type BoardCache = { shortTerm?: Project[]; longTerm?: Project[]; actions?: ActionItem[]; goals?: Goal[]; blake?: BlakeItem[] };
+export type BoardCache = { shortTerm?: Project[]; longTerm?: Project[]; actions?: ActionItem[]; goals?: Goal[]; bucket?: BucketItem[] };
 export function readBoardCache(): BoardCache | null {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
     return raw ? (JSON.parse(raw) as BoardCache) : null;
   } catch { return null; }
 }
-export function writeBoardCache(data: BoardCache) {
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify(data)); } catch {}
+export function writeBoardCache(part: BoardCache) {
+  try {
+    const kept: Record<string, unknown> = { ...readBoardCache() };
+    delete kept.blake; // the old list's copy, from before the bucket
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ ...kept, ...part }));
+  } catch {}
 }
 
 // ---- Small pieces the boxes and windows share ---------------------------------

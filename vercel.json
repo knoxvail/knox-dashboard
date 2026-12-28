@@ -1,6 +1,5 @@
 {
   "crons": [
-    { "path": "/api/blake/sweep", "schedule": "0 12 * * 1" },
     { "path": "/api/census/sync?run=h12a", "schedule": "5 12 * * *" },
     { "path": "/api/census/sync?run=h12b", "schedule": "25 12 * * *" },
     { "path": "/api/census/sync?run=h12c", "schedule": "45 12 * * *" },

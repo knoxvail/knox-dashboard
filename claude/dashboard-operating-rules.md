@@ -84,38 +84,26 @@ shared state, not routine-owned.
 
 ### Blake's rows are not tasks either
 
-Rows with `Dashboard = "Blake"` belong to Knox's dad, Blake. He adds and
-removes them from a small app at kmvtesting.vercel.app/blake (which talks to
-the dashboard's `/api/blake` route); the dashboard shows them in their own
-narrow Blake column and Knox checks them off there. Status Short Term /
-Complete is the open/done switch for them. The routine never picks, tags,
-renames, moves, or clears a Blake row.
+Rows with `Dashboard = "Blake"` are the Bucket: one shared place where Knox
+and his dad, Blake, leave each other files, links and short notes. Blake adds
+from his page at kmvtesting.vercel.app/blake and Knox from the Bucket box on
+the dashboard; both talk to the dashboard's `/api/blake` route. `Side` says
+who put an item in (K = Knox, B = Blake). The optional line is in Notes (its
+first stretch is also the title), and files and links are file, image and
+bookmark blocks in the page body. Files are links, not Notion uploads: the
+browser puts each file straight into the project's Vercel Blob store and the
+dashboard names it on the page as an external block.
 
-Blake rows are a two-way ask system. `Side` (select, created on first use)
-says who asked: B = Blake asked Knox, K = Knox asked Blake. The asker's title,
-details, and files live on the row and in its page body. The other side
-answers with a bare check (Status Complete), a written reply (the `Response`
-text property), or files sent back (appended under a "From Knox" or "From
-Blake" heading in the page body, which is how the API tells the asker's files
-from the answer). Knox asks from the column's input and reads Blake's answers
-(with his files) in the row's window; Blake's page shows a B side (his asks,
-and Knox's answers to them) and a K side (Knox's asks with an answer box).
+Bucket items have no status. Status stays at whatever it was set to when the
+row was made, and nothing reads it. An item stays until Knox or Blake removes
+it, which archives the row (Notion's trash, so it can be restored). There is
+no weekly sweep. The routine never picks, tags, renames, moves, archives or
+clears a Blake row.
 
-Files on Blake rows are links, not Notion uploads: the browser puts the
-file straight into the project's Vercel Blob store (public, permanent URL,
-no practical size cap) and the dashboard attaches it to the page as an
-external file or image block. A dropped or pasted web link is saved as a
-bookmark block on the same page and shows up for Blake as a tappable row.
-Knox can delete any attachment from the row window or the shelf view on
-the dashboard (two clicks: × then SURE?); that removes the block and the
-blob. Removing a file from the shelf deletes the
-blob too; the weekly sweep only archives pages and leaves blobs alone.
-
-One Blake row is not a task at all: "Files from Knox" (`Type = "Files"`).
-Its child blocks are files Knox drops on the Blake column, and Blake's page
-shows them under From Knox. Leave it alone too. A Vercel cron hits
-`/api/blake/sweep` every Monday at 12:00 UTC and archives Blake's Complete
-rows, so his Done list resets weekly on its own.
+Older rows from before the Bucket (2026-12-28) were asks with a Response
+property and "From Knox" / "From Blake" headings; they read as notes now and
+need nothing done to them. One old row is not an item at all: "Files from
+Knox" (`Type = "Files"`), the old shelf's holder page. Leave it alone too.
 
 ### The Health Center census log
 

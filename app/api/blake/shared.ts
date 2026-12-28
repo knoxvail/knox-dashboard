@@ -1,18 +1,17 @@
 import { NextResponse } from "next/server";
 
-// Shared bits for the Blake routes. His rows live in the main tasks database
-// marked Dashboard = "Blake". Each row is an ask: Side = "B" means Blake asked
-// Knox, Side = "K" means Knox asked Blake. The other party answers with a
-// check, a written reply (the Response property), or files (appended under a
-// "From Knox" or "From Blake" heading in the page body, which is also how a
-// listing tells the asker's attachments from the answer). One extra row,
-// "Files from Knox" (Type = "Files"), is a holder page whose child blocks are
-// loose files Knox drops for him outside any ask.
+// The bucket: one shared place where Knox and Blake leave files, links and
+// short notes for each other. Every item is a row in the tasks database
+// marked Dashboard = "Blake" (so it never lands in Knox's own queue); Side
+// says who put it in (K = Knox, from his board; B = Blake, from his page at
+// kmvtesting.vercel.app/blake/). The optional line lives in Notes, and the
+// files and links are file, image and bookmark blocks in the page body.
+// Items have no status: they stay until one of them removes it, which moves
+// the row to Notion's trash. Older rows from the earlier ask-and-answer list
+// read the same way: an ask with nothing attached becomes a note.
 
 export const NOTION = "https://api.notion.com/v1";
-export const FILES_HOLDER_TITLE = "Files from Knox";
 export type Side = "B" | "K";
-export const RESPONSE_HEADINGS: Record<Side, string> = { K: "From Knox", B: "From Blake" };
 
 const ALLOWED_ORIGINS = new Set([
   "https://kmvtesting.vercel.app",
@@ -21,9 +20,14 @@ const ALLOWED_ORIGINS = new Set([
   "http://localhost:3000",
 ]);
 
+// local testing with the stand-in store (never on Vercel): any localhost page
+export const STANDIN = process.env.BUCKET_STANDIN === "1" && !process.env.VERCEL;
+const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1):\d+$/;
+
 export function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get("origin") || "";
-  const allow = ALLOWED_ORIGINS.has(origin) ? origin : "https://kmvtesting.vercel.app";
+  const ok = ALLOWED_ORIGINS.has(origin) || (STANDIN && LOCAL_ORIGIN.test(origin));
+  const allow = ok ? origin : "https://kmvtesting.vercel.app";
   return {
     "Access-Control-Allow-Origin": allow,
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -57,137 +61,26 @@ export function richText(s: string) {
 
 const plain = (rt: any): string => (Array.isArray(rt) ? rt.map((t: any) => t.plain_text).join("") : "");
 
-export type BlakeRow = { id: string; title: string; notes: string; done: boolean; response: string; side: Side; created: string; edited: string; url: string };
-
+// the old "Files from Knox" holder page (Type = "Files"); it is not an item
 export function isFilesHolder(page: any): boolean {
   return (page?.properties as any)?.["Type"]?.select?.name === "Files";
 }
 
-export function sideOf(page: any): Side {
-  return (page?.properties as any)?.["Side"]?.select?.name === "K" ? "K" : "B";
+export function isBucketPage(page: any): boolean {
+  return (page?.properties as any)?.["Dashboard"]?.select?.name === "Blake" && !isFilesHolder(page);
 }
 
-export function rowFromPage(page: any): BlakeRow | null {
-  const titleProp = Object.values(page.properties || {}).find((p: any) => p.type === "title") as any;
-  const title = plain(titleProp?.title);
-  if (!title) return null;
-  const status = (Object.values(page.properties).find((p: any) => p.type === "status") as any)?.status?.name || "";
-  return {
-    id: page.id,
-    title,
-    notes: plain((page.properties as any)["Notes"]?.rich_text),
-    done: status === "Complete",
-    response: plain((page.properties as any)["Response"]?.rich_text),
-    side: sideOf(page),
-    created: page.created_time || "",
-    edited: page.last_edited_time || page.created_time || "",
-    url: `https://www.notion.so/${String(page.id).replace(/-/g, "")}`,
-  };
-}
+export type BucketFile = { id: string; name: string; url: string; kind: "image" | "file" | "link" };
+export type BucketItem = { id: string; by: Side; note: string; files: BucketFile[]; created: string };
 
-// every ask row, oldest first (the files holder is left out)
-export async function queryBlake(token: string, dbId: string): Promise<BlakeRow[]> {
-  const rows: BlakeRow[] = [];
-  let cursor: string | undefined;
-  do {
-    const r = await fetch(`${NOTION}/databases/${dbId}/query`, {
-      method: "POST",
-      headers: notionHeaders(token),
-      body: JSON.stringify({
-        filter: { property: "Dashboard", select: { equals: "Blake" } },
-        sorts: [{ timestamp: "created_time", direction: "ascending" }],
-        page_size: 100,
-        ...(cursor ? { start_cursor: cursor } : {}),
-      }),
-      cache: "no-store",
-    });
-    const d = await r.json();
-    if (!r.ok) throw new Error(d?.message || `notion ${r.status}`);
-    for (const p of d.results || []) {
-      if (isFilesHolder(p)) continue;
-      const row = rowFromPage(p);
-      if (row) rows.push(row);
-    }
-    cursor = d.has_more ? d.next_cursor : undefined;
-  } while (cursor);
-  return rows;
-}
-
-// The Response (text) and Side (select B/K) properties are added to the
-// database on first use. Checked once per server instance.
-let fieldsReady = false;
-export async function ensureBlakeFields(token: string, dbId: string): Promise<void> {
-  if (fieldsReady) return;
-  const r = await fetch(`${NOTION}/databases/${dbId}`, { headers: notionHeaders(token), cache: "no-store" });
-  const d = await r.json();
-  if (!r.ok) throw new Error(d?.message || `notion ${r.status}`);
-  const missing: Record<string, unknown> = {};
-  if (!d.properties?.Response) missing.Response = { rich_text: {} };
-  if (!d.properties?.Side) missing.Side = { select: { options: [{ name: "B", color: "blue" }, { name: "K", color: "green" }] } };
-  if (Object.keys(missing).length) {
-    const p = await fetch(`${NOTION}/databases/${dbId}`, {
-      method: "PATCH",
-      headers: notionHeaders(token),
-      body: JSON.stringify({ properties: missing }),
-    });
-    if (!p.ok) throw new Error((await p.json())?.message || `notion ${p.status}`);
-  }
-  fieldsReady = true;
-}
-
-// the holder page for Knox's loose drops; made on first use. Found by scanning
-// the Blake rows rather than filtering on Type = "Files": Notion rejects a
-// filter on a select option that doesn't exist yet, and creating the page is
-// what brings the option into being.
-export async function getFilesHolder(token: string, dbId: string, create: boolean): Promise<string | null> {
-  let cursor: string | undefined;
-  do {
-    const r = await fetch(`${NOTION}/databases/${dbId}/query`, {
-      method: "POST",
-      headers: notionHeaders(token),
-      body: JSON.stringify({
-        filter: { property: "Dashboard", select: { equals: "Blake" } },
-        page_size: 100,
-        ...(cursor ? { start_cursor: cursor } : {}),
-      }),
-      cache: "no-store",
-    });
-    const d = await r.json();
-    if (!r.ok) throw new Error(d?.message || `notion ${r.status}`);
-    for (const p of d.results || []) if (isFilesHolder(p)) return p.id;
-    cursor = d.has_more ? d.next_cursor : undefined;
-  } while (cursor);
-  if (!create) return null;
-  const c = await fetch(`${NOTION}/pages`, {
-    method: "POST",
-    headers: notionHeaders(token),
-    body: JSON.stringify({
-      parent: { database_id: dbId },
-      properties: {
-        Name: { title: [{ text: { content: FILES_HOLDER_TITLE } }] },
-        Dashboard: { select: { name: "Blake" } },
-        Type: { select: { name: "Files" } },
-        Status: { status: { name: "Long Term" } },
-      },
-    }),
-  });
-  const made = await c.json();
-  if (!c.ok) throw new Error(made?.message || `notion ${c.status}`);
-  return made.id;
-}
-
-export type BlakeFile = { id: string; name: string; url: string; kind: "image" | "file" | "link"; created: string };
-
-// attachments on a page: image and file blocks, plus bookmark blocks for links
-function fileFromBlock(b: any): BlakeFile | null {
+// a page's attachments: image and file blocks, plus bookmark blocks for links
+function fileFromBlock(b: any): BucketFile | null {
   if (b.type === "bookmark" || b.type === "embed") {
     const href = b[b.type]?.url || "";
     if (!href) return null;
     let name = plain(b[b.type]?.caption) || "";
-    if (!name) {
-      try { const u = new URL(href); name = u.hostname.replace(/^www\./, "") + (u.pathname !== "/" ? u.pathname : "") + (u.search || ""); } catch { name = href; }
-    }
-    return { id: b.id, name: name.slice(0, 80), url: href, kind: "link", created: b.created_time || "" };
+    if (!name) name = linkName(href);
+    return { id: b.id, name: name.slice(0, 120), url: href, kind: "link" };
   }
   if (b.type !== "image" && b.type !== "file") return null;
   const inner = b[b.type] || {};
@@ -197,7 +90,16 @@ function fileFromBlock(b: any): BlakeFile | null {
   if (!name) {
     try { name = decodeURIComponent(new URL(href).pathname.split("/").pop() || ""); } catch { name = "file"; }
   }
-  return { id: b.id, name, url: href, kind: b.type === "image" ? "image" : "file", created: b.created_time || "" };
+  return { id: b.id, name, url: href, kind: b.type === "image" ? "image" : "file" };
+}
+
+export function linkName(href: string): string {
+  try {
+    const u = new URL(href);
+    return (u.hostname.replace(/^www\./, "") + (u.pathname !== "/" ? u.pathname : "") + (u.search || "")).slice(0, 120);
+  } catch {
+    return href.slice(0, 120);
+  }
 }
 
 async function* childBlocks(token: string, pageId: string) {
@@ -214,43 +116,98 @@ async function* childBlocks(token: string, pageId: string) {
   } while (cursor);
 }
 
-const HEADING_TEXTS = new Set(Object.values(RESPONSE_HEADINGS));
-const isResponseHeading = (b: any) =>
-  typeof b?.type === "string" && b.type.startsWith("heading_") && HEADING_TEXTS.has(plain(b[b.type]?.rich_text).trim());
-
-// the holder page's file and image blocks, newest first. Notion signs the
-// URLs for about an hour, so callers re-fetch rather than cache these.
-export async function listFiles(token: string, holderId: string): Promise<BlakeFile[]> {
-  const out: BlakeFile[] = [];
-  for await (const b of childBlocks(token, holderId)) {
+export async function pageFiles(token: string, pageId: string): Promise<BucketFile[]> {
+  const out: BucketFile[] = [];
+  for await (const b of childBlocks(token, pageId)) {
     const f = fileFromBlock(b);
     if (f) out.push(f);
   }
-  return out.reverse();
+  return out;
 }
 
-// An ask page's files, split: what the asker attached (before the answer
-// heading) and what came back (after it). Oldest first in each.
-export type PageFiles = { files: BlakeFile[]; responseFiles: BlakeFile[] };
-export async function listPageFiles(token: string, pageId: string): Promise<PageFiles> {
-  const files: BlakeFile[] = [];
-  const responseFiles: BlakeFile[] = [];
-  let inResponse = false;
-  for await (const b of childBlocks(token, pageId)) {
-    if (isResponseHeading(b)) { inResponse = true; continue; }
-    const f = fileFromBlock(b);
-    if (f) (inResponse ? responseFiles : files).push(f);
+// The line shown with an item. A bucket row keeps the whole line in Notes
+// and its first stretch as the title, so Notes alone is the line. An older
+// ask kept a headline as the title and details in Notes: it reads as the
+// headline, then the details. A row with no Notes and nothing attached
+// shows its title, so it reads as a note from whoever wrote it.
+export function itemFromPage(page: any, files: BucketFile[]): BucketItem | null {
+  const titleProp = Object.values(page.properties || {}).find((p: any) => p.type === "title") as any;
+  const title = plain(titleProp?.title).trim();
+  const notes = plain((page.properties as any)?.["Notes"]?.rich_text).trim();
+  const head = title.replace(/…$/, "");
+  const note = notes
+    ? (notes.startsWith(head) ? notes : `${title}\n${notes}`)
+    : (files.length ? "" : title);
+  if (!note && !files.length) return null;
+  const by: Side = (page.properties as any)?.["Side"]?.select?.name === "K" ? "K" : "B";
+  return { id: page.id, by, note, files, created: page.created_time || "" };
+}
+
+// every bucket row, newest first
+export async function bucketPages(token: string, dbId: string): Promise<any[]> {
+  const pages: any[] = [];
+  let cursor: string | undefined;
+  do {
+    const r = await fetch(`${NOTION}/databases/${dbId}/query`, {
+      method: "POST",
+      headers: notionHeaders(token),
+      body: JSON.stringify({
+        filter: { property: "Dashboard", select: { equals: "Blake" } },
+        sorts: [{ timestamp: "created_time", direction: "descending" }],
+        page_size: 100,
+        ...(cursor ? { start_cursor: cursor } : {}),
+      }),
+      cache: "no-store",
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d?.message || `notion ${r.status}`);
+    for (const p of d.results || []) if (isBucketPage(p)) pages.push(p);
+    cursor = d.has_more ? d.next_cursor : undefined;
+  } while (cursor);
+  return pages;
+}
+
+// The title Notion shows for a row: the line, or what was dropped
+export function rowTitle(note: string, names: string[]): string {
+  const line = note.split("\n")[0].trim();
+  if (line) return line.length > 200 ? line.slice(0, 199) + "…" : line;
+  if (!names.length) return "Note";
+  const first = names[0].slice(0, 160);
+  return names.length > 1 ? `${first} and ${names.length - 1} more` : first;
+}
+
+// what an add call carries, checked and trimmed
+export type AddInput = { by: Side; note: string; files: { url: string; name: string; contentType: string }[]; links: string[] };
+const BLOB_HOSTS = /\.(public\.blob\.vercel-storage\.com|vercel-storage\.com)$/i;
+export const MAX_NOTE = 2000;
+export const MAX_ATTACHMENTS = 20;
+
+export function readAdd(body: any, isStandinUrl: (u: URL) => boolean): AddInput | string {
+  const by: Side = body?.by === "K" ? "K" : body?.by === "B" ? "B" : ("" as Side);
+  if (!by) return "by must be K or B";
+  const note = String(body?.note || "").replace(/\r\n?/g, "\n").trim();
+  if (note.length > MAX_NOTE) return `the note is over ${MAX_NOTE} characters`;
+  const rawFiles = Array.isArray(body?.files) ? body.files : [];
+  const rawLinks = Array.isArray(body?.links) ? body.links : [];
+  if (rawFiles.length + rawLinks.length > MAX_ATTACHMENTS) return `at most ${MAX_ATTACHMENTS} files and links at once`;
+  const files: AddInput["files"] = [];
+  for (const f of rawFiles) {
+    let u: URL | null = null;
+    try { u = new URL(String(f?.url || "")); } catch {}
+    if (!u || !(u.protocol === "https:" && BLOB_HOSTS.test(u.hostname)) && !isStandinUrl(u)) return "each file must be an uploaded Blob link";
+    const name = String(f?.name || "").trim().slice(0, 120) || "file";
+    files.push({ url: u.toString(), name, contentType: String(f?.contentType || "").slice(0, 100) });
   }
-  return { files, responseFiles };
+  const links: string[] = [];
+  for (const l of rawLinks) {
+    const s = String(l || "").trim();
+    let ok = false;
+    try { ok = /^https?:$/.test(new URL(s).protocol); } catch {}
+    if (!ok) return "links must be http(s) addresses";
+    links.push(s.slice(0, 2000));
+  }
+  if (!note && !files.length && !links.length) return "add a note, a file or a link";
+  return { by, note, files, links };
 }
 
-// make sure the page has its answer heading so reply files land under it
-export async function ensureResponseHeading(token: string, pageId: string, by: Side): Promise<void> {
-  for await (const b of childBlocks(token, pageId)) if (isResponseHeading(b)) return;
-  const r = await fetch(`${NOTION}/blocks/${pageId}/children`, {
-    method: "PATCH",
-    headers: notionHeaders(token),
-    body: JSON.stringify({ children: [{ object: "block", type: "heading_2", heading_2: { rich_text: richText(RESPONSE_HEADINGS[by]) } }] }),
-  });
-  if (!r.ok) throw new Error((await r.json())?.message || `notion ${r.status}`);
-}
+export const isImageType = (t: string) => /^image\/(png|jpe?g|gif|webp|svg\+xml)$/i.test(t);

@@ -4,7 +4,7 @@ import { corsHeaders, json, preflight } from "../shared";
 // Token exchange for direct browser-to-Blob uploads. The file bytes never
 // touch this function (Vercel caps a function body at 4.5 MB); the browser
 // asks here for a short-lived client token, uploads straight to the Blob
-// store, then tells /api/blake/attach where the file landed. Needs
+// store, then names the file's Blob URL in the bucket's add call. Needs
 // BLOB_READ_WRITE_TOKEN in the env, which the store connection added.
 
 export const revalidate = 0;
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
         maximumSizeInBytes: MAX_BYTES,
         tokenPayload: JSON.stringify({ pathname }),
       }),
-      // the browser reports completion itself by calling /api/blake/attach;
+      // the browser reports completion itself, in the bucket's add call;
       // nothing to do on the webhook
       onUploadCompleted: async () => {},
     });

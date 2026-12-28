@@ -2,13 +2,13 @@
 
 import { useEffect, useState, useCallback, useRef, forwardRef, useImperativeHandle } from "react";
 import { CheckIcon, DoneButton, ExpandButton, Icon, PANES, Star, htmlToText, isTextField, onLocalDay, readBoardCache, readVault, writeBoardCache } from "./_board/kit";
-import type { ActionItem, BlakeItem, ChecklistItem, Email, Goal, PaneKey, Project, SavedLink, Task, Verse } from "./_board/kit";
+import type { ActionItem, ChecklistItem, Email, Goal, PaneKey, Project, SavedLink, Task, Verse } from "./_board/kit";
 import { DeckClock, DeckDate } from "./_board/clock";
 import { MailPane, type MailState } from "./_board/mail";
 import { CalendarPane, eventNote, useCalendar, type CalEvent } from "./_board/calendar";
 import { MapStage } from "./_board/map";
 import { ActionPlanModal, ClientNoteModal, ProjectModal, serializeLinks } from "./_board/windows";
-import { BlakeAskModal, BlakePane, BlakeReplyModal, BlakeShelfModal, sendFileForBlake, sendLinkForBlake } from "./_board/blake";
+import { BucketAddWindow, BucketPane, useBucket } from "./_board/bucket";
 import { SoundKeys, keyClick } from "./_board/sound";
 import { MusicPane, StripPlayer, useSpotify } from "./_board/music";
 import { WindowKeys } from "./_board/frame";
@@ -389,74 +389,7 @@ function Dashboard() {
   const [clients, setClients] = useState<Task[]>([]);
   const [actions, setActions] = useState<ActionItem[]>(() => cached?.actions ?? []);
   const [goals, setGoals] = useState<Goal[]>(() => cached?.goals ?? []);
-  const [blakeItems, setBlakeItems] = useState<BlakeItem[]>(() => cached?.blake ?? []);
-  const [blakeFileCount, setBlakeFileCount] = useState(0);
-  const [blakeSending, setBlakeSending] = useState<{ done: number; total: number } | null>(null);
-  const [blakeReply, setBlakeReply] = useState<BlakeItem | null>(null);
-  const [blakeShelfOpen, setBlakeShelfOpen] = useState(false);
-  const [blakeAskOpen, setBlakeAskOpen] = useState(false);
-  // Notion's query index lags a write by a few seconds, so a background
-  // refetch right after a check-off can hand back the old state. Edits are
-  // pinned here for a short window and win over server rows in fetchData.
-  const blakeLocal = useRef<Map<string, { done: boolean; response: string; hidden?: boolean; keep?: BlakeItem; until: number }>>(new Map());
-  const pinBlake = useCallback((id: string, patch: { done: boolean; response: string; hidden?: boolean; keep?: BlakeItem }) => {
-    blakeLocal.current.set(id, { ...patch, until: Date.now() + 20000 });
-  }, []);
-  // server rows with the pinned local edits laid over them
-  const applyBlakePins = useCallback((serverRows: BlakeItem[]): BlakeItem[] => {
-    const now = Date.now();
-    const pins = blakeLocal.current;
-    pins.forEach((v, k) => { if (v.until <= now) pins.delete(k); });
-    const rows = serverRows
-      .filter(r => !pins.get(r.id)?.hidden)
-      .map(r => { const p = pins.get(r.id); return p ? { ...r, done: p.done, response: p.response } : r; });
-    // a row created seconds ago may not be in Notion's index yet; keep it
-    const present = new Set(rows.map(r => r.id));
-    pins.forEach((v, k) => { if (v.keep && !present.has(k)) rows.push(v.keep); });
-    return rows;
-  }, []);
-  // Blake's side alone, without the whole board: used when his rows change
-  const refreshBlake = useCallback(async () => {
-    try {
-      const [rowsRes, filesRes] = await Promise.all([
-        fetch("/api/blake", { cache: "no-store" }),
-        fetch("/api/blake/files", { cache: "no-store" }),
-      ]);
-      if (rowsRes.ok) {
-        const d = await rowsRes.json();
-        const rows: BlakeItem[] = (d.items || []).map((r: any) => ({
-          id: r.id, title: r.title, notes: r.notes || "", done: !!r.done, response: r.response || "", side: r.side === "K" ? "K" : "B", created: r.created,
-        }));
-        setBlakeItems(applyBlakePins(rows));
-      }
-      if (filesRes.ok) {
-        const f = await filesRes.json();
-        setBlakeFileCount((f.files || []).length);
-      }
-    } catch {}
-  }, [applyBlakePins]);
-  // Heartbeat: every 15 seconds while the tab is visible, ask for the cheap
-  // fingerprint of Blake's rows; pull the rows only when it moved. This is
-  // what makes his sends show up here without a refresh.
-  const blakeVersion = useRef<string | null>(null);
-  useEffect(() => {
-    let stopped = false;
-    const check = async () => {
-      if (stopped || document.visibilityState !== "visible") return;
-      try {
-        const r = await fetch("/api/blake/version", { cache: "no-store" });
-        if (!r.ok) return;
-        const { v } = await r.json();
-        if (blakeVersion.current !== null && v !== blakeVersion.current) refreshBlake();
-        blakeVersion.current = v;
-      } catch {}
-    };
-    check();
-    const id = setInterval(check, 15000);
-    const onVis = () => { if (document.visibilityState === "visible") check(); };
-    document.addEventListener("visibilitychange", onVis);
-    return () => { stopped = true; clearInterval(id); document.removeEventListener("visibilitychange", onVis); };
-  }, [refreshBlake]);
+  const [bucketAddOpen, setBucketAddOpen] = useState(false); // the bucket's Add window
   const [openActionId, setOpenActionId] = useState<string | null>(null);
   const [verse, setVerse] = useState<Verse | null>(null);
   const [allVerses, setAllVerses] = useState<Verse[]>([]);
@@ -494,146 +427,20 @@ function Dashboard() {
   // Global undo stack. Every mutation pushes an inverse closure; Ctrl/Cmd+Z pops
   // and runs the most recent one. Capped so it can't grow without bound.
   const undoStack = useRef<{ label: string; run: () => Promise<void> }[]>([]);
+  // It hands back a way to take the step off again, for when the same step is
+  // undone another way (a toast's Undo key).
   const pushUndo = useCallback((label: string, run: () => Promise<void>) => {
-    undoStack.current.push({ label, run });
+    const step = { label, run };
+    undoStack.current.push(step);
     if (undoStack.current.length > 40) undoStack.current.shift();
+    return () => { undoStack.current = undoStack.current.filter(s => s !== step); };
   }, []);
 
-  // Blake's list: check off (undoable) and clear the finished ones
-  const toggleBlake = useCallback(async (id: string, done: boolean) => {
-    const prev = blakeItems;
-    const response = prev.find(i => i.id === id)?.response || "";
-    pinBlake(id, { done, response });
-    setBlakeItems(prev.map(i => (i.id === id ? { ...i, done } : i)));
-    try {
-      const r = await fetch("/api/blake", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "toggle", id, done }) });
-      if (!r.ok) throw new Error();
-      pushUndo(done ? "finish Blake item" : "reopen Blake item", async () => {
-        pinBlake(id, { done: !done, response });
-        setBlakeItems(items => items.map(i => (i.id === id ? { ...i, done: !done } : i)));
-        await fetch("/api/blake", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "toggle", id, done: !done }) });
-      });
-    } catch {
-      blakeLocal.current.delete(id);
-      setBlakeItems(prev);
-      toast("Couldn't update Blake's item");
-    }
-  }, [blakeItems, pinBlake, pushUndo, toast]);
-
-  const clearBlakeDone = useCallback(async () => {
-    const prev = blakeItems;
-    const gone = prev.filter(i => i.done);
-    if (!gone.length) return;
-    gone.forEach(i => pinBlake(i.id, { done: true, response: i.response || "", hidden: true }));
-    setBlakeItems(prev.filter(i => !i.done));
-    try {
-      const r = await fetch("/api/blake", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "clearDone" }) });
-      if (!r.ok) throw new Error();
-      toast(`Cleared ${gone.length} from Blake's list`);
-    } catch {
-      gone.forEach(i => blakeLocal.current.delete(i.id));
-      setBlakeItems(prev);
-      toast("Couldn't clear Blake's list");
-    }
-  }, [blakeItems, pinBlake, toast]);
-
-  // files and links dropped on the Blake column go to his shelf, one at a time
-  const sendFilesToBlake = useCallback(async (files: File[], links: string[]) => {
-    const failed: string[] = [];
-    const total = files.length + links.length;
-    let sent = 0;
-    const jobs: { label: string; run: () => Promise<void> }[] = [
-      ...files.map(f => ({ label: f.name, run: () => sendFileForBlake(f, { target: "files" }) })),
-      ...links.map(l => ({ label: l, run: () => sendLinkForBlake(l, { target: "files" }) })),
-    ];
-    for (let i = 0; i < jobs.length; i++) {
-      setBlakeSending({ done: i, total });
-      try { await jobs[i].run(); sent++; setBlakeFileCount(c => c + 1); }
-      catch { failed.push(jobs[i].label); }
-    }
-    setBlakeSending(null);
-    if (sent) toast(total === 1 && sent === 1 ? `Sent ${links.length ? "the link" : files[0].name} to Blake` : `Sent ${sent} to Blake's shelf`);
-    if (failed.length) toast(`Couldn't send ${failed.join(", ")}`);
-  }, [toast]);
-
-  // answer one of his requests: the written reply (or a bare check) goes on
-  // the row and it flips Complete; reply files land under "From Knox"
-  const openBlakeReply = useCallback((item: BlakeItem) => setBlakeReply(item), []);
-  const replyToBlake = useCallback(async (id: string, text: string, files: File[], links: string[], justCheck: boolean) => {
-    const prev = blakeItems;
-    pinBlake(id, { done: true, response: text });
-    setBlakeItems(prev.map(i => (i.id === id ? { ...i, done: true, response: text } : i)));
-    try {
-      const r = await fetch("/api/blake", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "respond", id, text }) });
-      if (!r.ok) throw new Error();
-      const failed: string[] = [];
-      for (const file of files) {
-        try { await sendFileForBlake(file, { pageId: id, section: "response", by: "K" }); }
-        catch { failed.push(file.name); }
-      }
-      for (const link of links) {
-        try { await sendLinkForBlake(link, { pageId: id, section: "response", by: "K" }); }
-        catch { failed.push(link); }
-      }
-      setBlakeReply(null);
-      const okCount = files.length + links.length - failed.length;
-      toast(justCheck ? "Checked off for Blake" : okCount > 0 ? `Replied to Blake with ${okCount} attachment${okCount === 1 ? "" : "s"}` : "Replied to Blake");
-      if (failed.length) toast(`Couldn't send ${failed.join(", ")}`);
-    } catch {
-      blakeLocal.current.delete(id);
-      setBlakeItems(prev);
-      toast("Couldn't send that to Blake");
-    }
-  }, [blakeItems, pinBlake, toast]);
-
-  // K side: ask him for something from the compose window. The row is made
-  // first, then any files and links are hung on it; returns whether it sent.
-  const askBlake = useCallback(async (title: string, notes: string, files: File[], links: string[]) => {
-    const t = title.trim();
-    if (!t) return false;
-    const tempId = `temp-${Date.now()}`;
-    setBlakeItems(items => [...items, { id: tempId, title: t, notes, done: false, side: "K" }]);
-    try {
-      const r = await fetch("/api/blake", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "add", title: t, notes, side: "K" }) });
-      if (!r.ok) throw new Error();
-      const { item } = await r.json();
-      const real: BlakeItem = { id: item.id, title: item.title, notes: item.notes || "", done: false, response: "", side: "K", created: item.created };
-      pinBlake(real.id, { done: false, response: "", keep: real });
-      setBlakeItems(items => items.map(i => (i.id === tempId ? real : i)));
-      setBlakeAskOpen(false);
-      const failed: string[] = [];
-      for (const file of files) {
-        try { await sendFileForBlake(file, { pageId: real.id }); } catch { failed.push(file.name); }
-      }
-      for (const link of links) {
-        try { await sendLinkForBlake(link, { pageId: real.id }); } catch { failed.push(link); }
-      }
-      const okCount = files.length + links.length - failed.length;
-      toast(okCount > 0 ? `Asked Blake, with ${okCount} attachment${okCount === 1 ? "" : "s"}` : `Asked Blake for: ${t}`);
-      if (failed.length) toast(`Couldn't attach ${failed.join(", ")}`);
-      return true;
-    } catch {
-      setBlakeItems(items => items.filter(i => i.id !== tempId));
-      toast("Couldn't send that ask to Blake");
-      return false;
-    }
-  }, [pinBlake, toast]);
-
-  // files and links added to one of your own asks (no section: they sit with the ask)
-  const attachToBlakeAsk = useCallback(async (id: string, files: File[], links: string[]) => {
-    let sent = 0;
-    const failed: string[] = [];
-    for (const file of files) {
-      try { await sendFileForBlake(file, { pageId: id }); sent++; }
-      catch { failed.push(file.name); }
-    }
-    for (const link of links) {
-      try { await sendLinkForBlake(link, { pageId: id }); sent++; }
-      catch { failed.push(link); }
-    }
-    if (sent) toast(`Attached ${sent} to your ask`);
-    if (failed.length) toast(`Couldn't attach ${failed.join(", ")}`);
-  }, [toast]);
+  // The bucket Knox and Blake share: its list, New, adds and removes. It reads
+  // on its own, apart from the board, and keeps its own part of the cache.
+  const bucket = useBucket({ open: openPane === "blake", cached: cached?.bucket, toast, pushUndo });
+  const toggleBucket = useCallback(() => setOpenPane(cur => (cur === "blake" ? null : "blake")), []);
+  const openBucketAdd = useCallback(() => setBucketAddOpen(true), []);
 
   // Census: while the board is open, pull the newest Health Center report out
   // of the Triad inbox and log its daily totals (a few seconds after load,
@@ -739,9 +546,7 @@ function Dashboard() {
       setClients((data.clients || []).slice().sort(byClient));
       setActions(nextActions);
       setGoals(data.goals || []);
-      writeBoardCache({ shortTerm: nextShort, longTerm: data.longTerm || [], actions: nextActions, goals: data.goals || [], blake: data.blake || [] });
-      setBlakeItems(applyBlakePins((data.blake || []) as BlakeItem[]));
-      setBlakeFileCount(data.blakeFiles || 0);
+      writeBoardCache({ shortTerm: nextShort, longTerm: data.longTerm || [], actions: nextActions, goals: data.goals || [] });
     } catch {}
   }, []);
 
@@ -1024,7 +829,7 @@ function Dashboard() {
 
   // modal state mirrored into a ref so the once-registered key listeners see it
   const modalOpenRef = useRef(false);
-  modalOpenRef.current = !!(openProjectId || openClientId || openActionId || blakeReply || blakeShelfOpen || blakeAskOpen);
+  modalOpenRef.current = !!(openProjectId || openClientId || openActionId || bucketAddOpen);
 
   // Alt and a digit opens a box, in the order the selector lists them. Alt
   // and 0 puts the board back, and so does Escape when no window is open.
@@ -1875,7 +1680,7 @@ function Dashboard() {
         <div className="cc-acts">
           <SoundKeys />
           <button type="button" className="btn" onClick={cycleTheme} title="Next colourway" aria-label={`Colourway: ${theme.name}. Click for the next one`}>{theme.name}</button>
-          <button type="button" className="btn" aria-label="Refresh" title="Refresh the board" onClick={() => { fetchStatic(); fetchGmail(); fetchSoren(); readCalendar(); player.read(); }}>
+          <button type="button" className="btn" aria-label="Refresh" title="Refresh the board" onClick={() => { fetchStatic(); fetchGmail(); fetchSoren(); readCalendar(); player.read(); bucket.refresh(); }}>
             <Icon name="refresh" size={13} /><span className="word">Refresh</span>
           </button>
         </div>
@@ -1904,15 +1709,10 @@ function Dashboard() {
 
       {/* shift-click marks a row or a dot, so it must not also select the words between two of them */}
       <main className="cc-main" id="board" onMouseDown={(e) => { if (e.shiftKey && (e.target as Element).closest(".task-row, .today-card, .index-row, .index-head, .stage-canvas")) e.preventDefault(); }}>
-        {/* Down the left, Blake's box and the queue, which share the column by what
+        {/* Down the left, the bucket and the queue, which share the column by what
             is in them. */}
         <div className="cc-side">
-          <BlakePane
-            open={openPane === "blake"} onToggle={() => togglePane("blake")}
-            items={blakeItems} loading={loading} fileCount={blakeFileCount} sending={blakeSending}
-            onCheck={toggleBlake} onOpenItem={openBlakeReply} onOpenAsk={() => setBlakeAskOpen(true)}
-            onClearDone={clearBlakeDone} onDropFiles={sendFilesToBlake} onOpenShelf={() => setBlakeShelfOpen(true)}
-          />
+          <BucketPane open={openPane === "blake"} onToggle={toggleBucket} bucket={bucket} onOpenAdd={openBucketAdd} />
 
           {/* The queue: one list, numbered from the top. Opened, it sits beside
               the projects, and rows are filed either way by dragging. */}
@@ -1998,7 +1798,7 @@ function Dashboard() {
         </div>
 
         {/* Today: the day's six, numbered, in a strip across the top beside
-            Blake. The whole strip takes a dragged queue row, and it stays up
+            the bucket. The whole strip takes a dragged queue row, and it stays up
             over the open queue. */}
         <section
           className={todayDrag ? "pane cc-today is-over" : "pane cc-today"}
@@ -2006,7 +1806,7 @@ function Dashboard() {
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes("x-today")) return; // each card handles its own reorder
             e.preventDefault();
-            // only a row of the board lands here; a file meant for Blake, next door, does not
+            // only a row of the board lands here; a file meant for the bucket, next door, does not
             if (!e.dataTransfer.types.some(t => t.startsWith("x-list/"))) { e.dataTransfer.dropEffect = "none"; return; }
             e.dataTransfer.dropEffect = "move";
             if (!todayDrag) setTodayDrag(true);
@@ -2062,7 +1862,7 @@ function Dashboard() {
         />
 
         {/* Down the right, the calendar and the mail, sharing the column the way
-            Blake and the queue do: the first is as tall as what is in it. */}
+            the bucket and the queue do: the first is as tall as what is in it. */}
         <CalendarPane open={openPane === "calendar"} onToggle={() => togglePane("calendar")} cal={calendar} onMakeTask={makeTaskFromEvent} />
 
         {/* Mail: the inbox as a short list; opened, it is read and answered here. */}
@@ -2175,23 +1975,8 @@ function Dashboard() {
         />
       )}
 
-      {blakeReply && (
-        <BlakeReplyModal
-          item={blakeItems.find(i => i.id === blakeReply.id) || blakeReply}
-          onClose={() => setBlakeReply(null)}
-          onReply={replyToBlake}
-          onAttachAsk={attachToBlakeAsk}
-          onToggle={async (id, done) => { await toggleBlake(id, done); setBlakeReply(null); }}
-          onNotice={toast}
-        />
-      )}
-
-      {blakeShelfOpen && (
-        <BlakeShelfModal onClose={() => setBlakeShelfOpen(false)} onNotice={toast} onRemoved={() => setBlakeFileCount(c => Math.max(0, c - 1))} />
-      )}
-
-      {blakeAskOpen && (
-        <BlakeAskModal onClose={() => setBlakeAskOpen(false)} onSend={askBlake} />
+      {bucketAddOpen && (
+        <BucketAddWindow bucket={bucket} onClose={() => setBucketAddOpen(false)} onNotice={toast} />
       )}
 
       {/* transient status toasts — sync failures and merge undo */}
