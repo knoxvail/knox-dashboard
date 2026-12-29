@@ -1,5 +1,5 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: Rim (deal 2/3, seed personal-control-room-one-0aa1·7148b08f·2026-12-18·r0) · redesign: full
- * nav: a deck, the tools docked at its left, the clock in the middle between the readings, the date at its right, then one strip with the views as keys beside the player · signature: the map as the one open box on the board, goals as rings and projects as small nodes, with every box able to open and fill the board · states: loading, empty, disconnected, full
+ * nav: a deck, the tools docked at its left, the readings, a clock two rows tall against the date, then one strip with the views as keys and the song under the date · signature: the map as the one open box on the board, goals as rings and projects as small nodes, with every box able to open and fill the board · states: loading, empty, disconnected, full
  * axes: dark/didone-with-geometric/warm · posture: committed · rim: night, with station and a derived daylight set on the theme button · faces: Bodoni Moda figures, Lexend Giga capitals for titles, Jost for reading, picked by the owner from a specimen · material: one slab ruled into square boxes, smoked in a browser and frosted by the window in the desktop app, at the owner's word · analog: the views as hardware keys with the one showing pressed in, the track as a dial with a needle at now, levels drawn as ticks, all of it still · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S5 R4 V3 · weakest: V, the owner asked for the plainest build first, so nothing here moves and nothing decorates */
 /* Hallmark · answered F4 · the pressed view key is a state, not an action, and the deck's two keys are outlined, so each window keeps one filled action */
@@ -165,8 +165,8 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .cc > * { flex-shrink: 0; }
 .cc-deck, .cc-bar, .cc-foot, .pane { background-color: var(--glass-1); }
 
-/* The deck: the dock, the clock between its readings, and the date. What is in it
-   is in deck.css and dock.css. */
+/* The deck: the dock, the readings, the clock and the date. What is in it is in
+   deck.css and dock.css, and so is how it and the bar make one table. */
 .cc-deck { min-height: var(--deck-h); border-bottom: 1px solid var(--rim-section); }
 
 /* The desktop app's own title bar. Once the window has dropped the system one
@@ -185,51 +185,48 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 /* The strip under the deck: a key for each page, the one showing pressed in.
    Board is home, so it is the widest and set larger: it and Queue end where the
    column under them ends. The names start at the left and stand on one line.
-   Music is the last of the seven, and its key runs on to the end of the row. */
+   Music is the last of the seven: its key is the song, under the date. */
 .cc-bar { container-type: inline-size; display: flex; align-items: stretch; min-height: var(--bar-h); border-bottom: 1px solid var(--rim-section); }
 .cc-nav { display: flex; flex-shrink: 0; min-width: 0; border-right: 1px solid var(--glass-rim); }
 /* 0.1525em is how far this face's own box runs on below its baseline */
-.cc-nav button, .strip .name { display: flex; flex-shrink: 0; align-items: flex-end; justify-content: flex-start; width: var(--tab); min-width: max-content; min-height: var(--bar-h); padding: 0 var(--space-xs) calc(var(--bar-h) / 3 - 0.1525em) var(--pad); color: var(--color-ink-2); font: 500 var(--text-md)/1 var(--font-body); white-space: nowrap; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
+.cc-nav button { display: flex; flex-shrink: 0; align-items: flex-end; justify-content: flex-start; width: var(--tab); min-width: max-content; min-height: var(--bar-h); padding: 0 var(--space-xs) calc(var(--bar-h) / 3 - 0.1525em) var(--pad); color: var(--color-ink-2); font: 500 var(--text-md)/1 var(--font-body); white-space: nowrap; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
 .cc-nav .home { width: calc(var(--side) - var(--tab)); font-size: 1.625rem; }
 .cc-nav button { border: 0; border-right: 1px solid var(--glass-rim); background: none; cursor: pointer; }
 .cc-nav button:last-child { border-right: 0; }
 .cc-nav button:hover { background: var(--color-wash-2); color: var(--color-ink); }
 .cc-nav button:active { background: var(--color-wash-3); }
 .cc-nav button:focus-visible { outline-offset: -3px; }
-.cc-nav button[aria-current="page"], .strip .what[aria-current="page"] .name { background: var(--color-ink); color: var(--color-paper); }
+.cc-nav button[aria-current="page"] { background: var(--color-ink); color: var(--color-paper); }
 @media (min-width: 100rem) {
-  .cc-nav button, .strip .name { font-size: var(--text-lg); }
+  .cc-nav button { font-size: var(--text-lg); }
   .cc-nav .home { font-size: 2rem; }
 }
 @media (max-height: 50rem) { .cc { --bar-h: 3.5rem; } }
 
-/* The Music key and the player, in boxes as tall as the row, like the tabs: the
-   key with its name, the cover and what is on, the place in the track as a line
-   along its foot, then the three keys and the volume. */
-.strip { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; min-width: 0; }
-.strip > * { grid-row: 1; }
-.strip .what { grid-column: 1; display: flex; align-items: center; min-width: 0; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out); }
+/* What is on, in the box under the date: the song and who plays it, a key that
+   opens Music, then the three playback keys, and the place in the track as a
+   line along the whole foot. */
+.strip { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; min-width: 0; min-height: var(--bar-h); }
+.strip > * { grid-area: 1 / 2; }
+.strip .what { grid-column: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; min-width: 0; padding: 0 var(--space-xs) 0 var(--pad); border: 0; background: none; font: inherit; line-height: 1.25; text-align: left; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out); }
 .strip .what:only-child { grid-column: 1 / -1; }
-.strip .what:hover, .strip .what[aria-current] { background: var(--color-wash-2); }
+.strip .what:hover { background: var(--color-wash-2); }
 .strip .what:active { background: var(--color-wash-3); }
-.strip .what:not([aria-current]):hover .name { color: var(--color-ink); }
 .strip .what:focus-visible { outline-offset: -3px; }
-.strip .cover { flex-shrink: 0; width: var(--bar-h); height: var(--bar-h); }
-.strip .who { display: grid; min-width: 0; padding: 0 var(--space-md); line-height: 1.25; }
 .strip .t, .strip .a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.strip .t { font-size: var(--text-lg); color: var(--color-ink); }
+.strip .t { font-size: var(--text-md); font-weight: 500; color: var(--color-ink); }
 .strip .a { font-size: var(--text-sm); color: var(--color-muted); }
-.strip > .fader--line { grid-column: 1; align-self: end; width: auto; height: 14px; margin: 0 0 -1px calc(var(--tab) + var(--bar-h)); background: var(--rail) bottom / 100% 2px no-repeat; }
+.strip .what[aria-current] { background: var(--color-ink); }
+.strip .what[aria-current] .t { color: var(--color-paper); }
+.strip .what[aria-current] .a { color: color-mix(in oklab, var(--color-paper) 70%, var(--color-ink)); }
+.strip > .btn { align-self: center; margin-right: var(--pad); }
+.strip > .fader--line { grid-column: 1 / -1; align-self: end; height: 14px; background: var(--rail) bottom / 100% 2px no-repeat; }
 .strip > .fader--line::-webkit-slider-runnable-track { height: 14px; background: none; }
 .strip > .fader--line::-webkit-slider-thumb { height: 14px; margin-top: 0; }
 .strip > .fader--line::-moz-range-track { background: none; }
 .strip .ctl { display: flex; }
-.strip .ctl button { width: var(--bar-h); }
-.strip > .level { gap: var(--space-sm); width: var(--level); padding: 0 var(--space-md); border-left: 1px solid var(--glass-rim); }
-.strip > .level .fader { flex: 1; }
-.strip--off { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-sm); padding-right: var(--pad); }
-.strip--off .what { align-self: stretch; margin-right: auto; }
-.strip--off p { margin: 0; max-width: none; font-size: var(--text-sm); color: var(--color-muted); }
+.strip .ctl button { width: 2.75rem; }
+@media (width > 75rem) { .strip { border-left: 1px solid var(--rim-section); } }
 
 /* What slides: the place in the track and the volume. Both are real sliders,
    so a drag, a click along the scale and the arrow keys all work. */
@@ -594,9 +591,11 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
 /* Narrow or short screens: the console becomes a page that scrolls. */
 @media (max-width: 75rem), (max-height: 40rem) {
   .cc { height: auto; min-height: 100dvh; overflow: visible; }
-  .cc-bar { --tab: calc(100cqi / 7); flex-direction: column; }
-  .cc-nav .home { width: calc(var(--tab) * 2); }
-  .cc-nav { overflow-x: auto; scrollbar-width: none; border-right: 0; border-bottom: 1px solid var(--glass-rim); }
+  @media (max-width: 75rem) {
+    .cc-bar { --tab: calc(100cqi / 7); flex-direction: column; }
+    .cc-nav .home { width: calc(var(--tab) * 2); }
+    .cc-nav { overflow-x: auto; scrollbar-width: none; border-right: 0; border-bottom: 1px solid var(--glass-rim); }
+  }
   /* The same board in two columns: Today and the queue on the left, the calendar,
      the bucket and the mail beside them, the map under it all. It grows with its
      boxes, so the foot always comes after them. */
@@ -635,8 +634,8 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .player-side { border-left: 0; border-top: 1px solid var(--glass-rim); }
   .lists { height: auto; min-height: 0; max-height: 22rem; }
 }
-/* Wide enough for the three columns, but only just: the volume in the bar is
-   shorter, and the right column with it, and a new project is typed over the
+/* Wide enough for the three columns, but only just: the right column is
+   narrower, and a new project is typed over the
    map's count. */
 @media (min-width: 75.01rem) and (max-width: 89.99rem) {
   .cc { --level: 8rem; }
@@ -647,12 +646,8 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .cc[data-open] .cc-main > .cc-stage.is-open { flex-direction: column; height: auto; }
   .cc-stage.is-open .stage-field { flex: none; height: 60dvh; }
   .stage-index { width: auto; border-left: 0; border-top: 1px solid var(--glass-rim); }
-  .cc-nav button, .strip .name { padding-inline: var(--space-xs); font-size: var(--text-sm); }
+  .cc-nav button { padding-inline: var(--space-xs); font-size: var(--text-sm); }
   .cc-nav .home { font-size: var(--text-lg); }
-  .strip .who { padding: 0 var(--space-xs); }
-  .strip .t { font-size: var(--text-md); }
-  .strip .ctl button { width: 2.75rem; }
-  .strip > .level { display: none; }
   /* one column, each box its own height */
   .cc-main { grid-template-columns: minmax(0, 1fr); }
   .cc:not([data-open]) .cc-main { grid-template-rows: auto 26rem fit-content(20rem) auto 28rem 24rem; }
@@ -677,10 +672,6 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .mail { grid-template-rows: minmax(10rem, 40%) minmax(0, 1fr); }
   .mail-list { border-right: 0; border-bottom: 1px solid var(--glass-rim); }
 }
-/* Seven names in the row leave the song less room, so it stands closer to its edges. */
-@media (min-width: 75.01rem) and (max-width: 96rem) {
-  .strip .who { padding: 0 var(--space-xs); }
-}
 /* On a phone the calendar's head takes two lines: its name and its calendars,
    then the month and the keys that turn it. All six pages stay in the row. */
 @media (max-width: 40rem) {
@@ -700,5 +691,5 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   :root[data-shell="desktop"] { --shell-slab: 100%; --shell-box: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .btn, .icon-btn, .field, .task-row, .task-title, .mail-row, .mail-open, .cal-row, .cal-open, .cal-day, .cal-item, .list-row, .index-goal, .cc-nav button, .strip .what, .strip .name, .strip .ctl button, .keys button, .index-row { transition: none; }
+  .btn, .icon-btn, .field, .task-row, .task-title, .mail-row, .mail-open, .cal-row, .cal-open, .cal-day, .cal-item, .list-row, .index-goal, .cc-nav button, .strip .what, .strip .ctl button, .keys button, .index-row { transition: none; }
 }

@@ -1,15 +1,14 @@
 /* The deck (app/_board/deck.tsx and clock.tsx): the dock over the left column,
-   the date over the right one, and between them the clock with a few readings
-   on each side. The readings are the width of the view keys below and start on
-   the same lines, so the two rows read as one table. Nothing here is boxed: the
-   only lines are the two that run on down the board. The dock has a sheet of
-   its own (dock.css). */
+   the date over the right one with the clock against it, and the readings
+   between. On a wide window it is one table with the bar of view keys under it,
+   and the clock takes the height of both. The dock has a sheet of its own
+   (dock.css). */
 
 /* a reading: a quiet label over its figure */
 .dk-r { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; min-width: 0; padding: 0 0 0 var(--pad); white-space: nowrap; }
 .dk-r .k { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 1rem; line-height: 1.25rem; color: var(--color-soft); }
 .dk-r .v { margin-top: var(--space-3xs); font-family: var(--font-display); font-size: 1.875rem; font-weight: 400; line-height: 2rem; font-variant-numeric: lining-nums tabular-nums; font-variation-settings: "opsz" 22; color: var(--color-ink); }
-.dk-r .v small { margin-left: 0.4em; font-family: var(--font-body); font-size: var(--text-sm); line-height: 1; font-variation-settings: normal; color: var(--color-soft); }
+.dk-r .v small { margin-left: 0.3em; font-family: var(--font-body); font-size: var(--text-sm); line-height: 1; font-variation-settings: normal; color: var(--color-soft); }
 
 /* the weather is the one reading that is also a key: it asks for the city */
 .dk-wx { position: relative; display: grid; min-width: 0; }
@@ -19,20 +18,20 @@
 .dk-wx > .dk-r:focus-visible { outline-offset: -3px; }
 .dk-r .set { font-family: var(--font-body); font-size: var(--text-lg); text-decoration: underline; text-decoration-color: var(--color-rule-3); text-underline-offset: 0.2em; }
 
-/* The clock stands in the middle of the board. AM or PM hangs off its foot and
-   the focus timer off its head, and neither takes part in the centring. The
-   face is drawn for a smaller size than it is shown at: its hairlines are
-   thicker there, and hold over a bright window. */
-.dk-clock { position: relative; display: grid; justify-self: center; }
-.dk-time { position: relative; padding: 0 18px; border: 0; background: none; color: var(--color-ink); cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out); }
+/* The clock is the biggest thing on the board, to be read from across the desk.
+   It stands against the date. AM or PM hangs off its foot and the focus timer
+   off its head. The face is drawn for a smaller size than it is shown at: its
+   hairlines are thicker there, and hold over a bright window. */
+.dk-clock { --clock: 6.25rem; position: relative; display: grid; }
+.dk-time { position: relative; display: flex; align-items: center; justify-content: flex-end; padding: 0 3.75rem 0 var(--pad); border: 0; background: none; color: var(--color-ink); cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out); }
 .dk-time:hover { background: var(--fill-item); }
 .dk-time:active, .dk-time[aria-expanded="true"] { background: var(--color-wash-2); }
-.dk-time:focus-visible { outline-offset: -12px; }
-.dk-time time { display: block; font-family: var(--font-display); font-size: 4.875rem; font-weight: 400; line-height: calc(var(--deck-h) - 1px); font-variant-numeric: lining-nums tabular-nums; font-variation-settings: "opsz" 20; white-space: nowrap; }
-.dk-time .c { position: relative; top: -0.1em; margin: 0 0.05em; color: var(--color-muted); }
-.dk-time .half, .dk-time .run { position: absolute; left: calc(100% - 8px); font: 400 1rem/1.25rem var(--font-body); white-space: nowrap; }
-.dk-time .half { bottom: 18px; color: var(--color-soft); }
-.dk-time .run { top: 18px; color: var(--color-accent); }
+.dk-time:focus-visible { outline-offset: -3px; }
+.dk-time time { display: block; font-family: var(--font-display); font-size: var(--clock); font-weight: 600; line-height: 0.9; font-variant-numeric: lining-nums tabular-nums; font-variation-settings: "opsz" 18; white-space: nowrap; }
+.dk-time .c { position: relative; top: -0.06em; margin: 0 0.03em; color: var(--color-soft); }
+.dk-time .half, .dk-time .run { position: absolute; left: calc(100% - 3.25rem); font: 400 1.125rem/1.25rem var(--font-body); white-space: nowrap; }
+.dk-time .half { top: calc(50% + var(--clock) * 0.38 - 1.125rem); color: var(--color-soft); }
+.dk-time .run { top: calc(50% - var(--clock) * 0.38); font-size: 1rem; color: var(--color-accent); }
 
 /* the date: the day large in the figure face, then the rest of it */
 .dk-date { display: block; min-width: 0; overflow: hidden; padding: 17px var(--pad) 0; border-left: 1px solid var(--rim-section); white-space: nowrap; }
@@ -70,16 +69,32 @@
   .dk-date .rest { margin-top: var(--space-3xs); }
 }
 
-/* ---- Wide: one row on the board's three columns --------------------------------
-   One reading a side to begin with, the weather and the census; two with more
-   room, and all three on a full-width window. */
+/* ---- Wide: the deck and the bar as one table on the board's columns ----------------
+   Two readings to begin with, the weather and the census, and more with more
+   room. The clock has the deck's row, and on a full-width window the bar's too,
+   where the view keys end. */
 @media (width > 75rem) {
-  .cc-deck { display: grid; grid-template-columns: var(--side) minmax(0, 1fr) var(--mail); align-items: stretch; }
-  .dk-mid { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; min-width: 0; }
-  .dk-reads { display: grid; grid-auto-flow: column; grid-auto-columns: max(var(--tab), 7.25rem); }
+  .cc-top { display: grid; grid-template: var(--deck-h) var(--bar-h) / var(--side) minmax(0, 1fr) auto var(--mail); border-bottom: 1px solid var(--rim-section); background-color: var(--glass-1); }
+  .cc-deck, .cc-bar, .dk-mid { display: contents; }
+  /* its line is drawn just under it, where the trays open */
+  .dock { grid-area: 1 / 1; margin-bottom: 1px; box-shadow: 0 1px 0 var(--rim-section); }
+  .dk-reads { grid-area: 1 / 2; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); min-width: 0; }
+  .dk-clock { grid-area: 1 / 3; }
+  .dk-date { grid-area: 1 / 4; }
+  .dk-reads, .dk-clock, .dk-date { border-bottom: 1px solid var(--rim-section); }
+  .cc-nav { grid-area: 2 / 1 / auto / span 3; border-right: 0; }
+  .cc-nav button:nth-child(n + 3) { flex: 1; }
+  .strip { grid-area: 2 / 4; }
   .dk-nash, .dk-boise, .dk-tenyr, .dk-sofr { display: none; }
-  @media (min-width: 94rem) { .dk-nash, .dk-tenyr { display: flex; } }
-  @media (min-width: 117rem) { .dk-boise, .dk-sofr { display: flex; } }
+  @media (min-width: 99rem) { .dk-nash, .dk-tenyr { display: flex; } }
+  @media (min-width: 110rem) {
+    .cc-top { grid-template-columns: var(--side) calc(var(--tab) * 5) minmax(0, 1fr) var(--mail); }
+    .cc-nav { grid-column-end: span 2; }
+    /* as large as the room between the keys and the date lets 12:48 be */
+    .dk-clock { --clock: min(24.35vw - 21.25rem, 10.5rem); grid-row-end: span 2; border-bottom: 0; border-left: 1px solid var(--glass-rim); }
+    .dk-boise { display: flex; }
+  }
+  @media (min-width: 117rem) { .dk-sofr { display: flex; } }
 }
 
 /* ---- Narrow: the deck wraps ------------------------------------------------------
@@ -88,14 +103,13 @@
   .cc-deck { display: flex; flex-wrap: wrap; align-items: stretch; }
   .dk-mid { display: contents; }
   .dock { order: 1; flex: none; }
-  .dk-clock { order: 2; flex: 1 0 auto; justify-content: center; }
-  .dk-time time { font-size: 4rem; }
+  .dk-clock { --clock: 4.75rem; order: 2; flex: 1 0 auto; }
+  .dk-time { justify-self: center; }
   .dk-date { order: 3; min-width: 15.5rem; }
-  .dk-reads { order: 4; flex: 1 1 50%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); min-height: 4.5rem; border-top: 1px solid var(--rim-section); }
+  .dk-reads { order: 4; flex: 1 1 100%; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); min-height: 4.5rem; border-top: 1px solid var(--rim-section); }
 }
 @media (max-width: 60rem) {
-  .dk-reads { flex-basis: 100%; }
-  .dk-reads + .dk-clock + .dk-reads { border-top-color: var(--glass-rim); }
+  .dk-reads { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 4.5rem; }
 }
 @media (max-width: 48rem) {
   .dk-date { flex: 1 1 100%; justify-content: center; padding-block: 10px; border-left: 0; border-top: 1px solid var(--rim-section); }

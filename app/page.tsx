@@ -1602,10 +1602,12 @@ function Dashboard() {
 
   return (
     <div className="cc" data-open={openPane ?? undefined}>
-      {/* The deck: the dock of tools, the clock with the readings at its sides,
-          and the date (app/_board/dock.tsx, deck.tsx, clock.tsx). In the
+      {/* The deck: the dock of tools, the readings, the clock and the date
+          (app/_board/dock.tsx, deck.tsx, clock.tsx). On a wide window it and
+          the bar are one table, and the clock stands as tall as both. In the
           desktop app it is also the title bar: drag it to move the window,
           double click it to maximize. Its keys still click. */}
+      <div className="cc-top">
       <header className="cc-deck" data-tauri-drag-region="deep">
         <h1 className="vh">Dashboard</h1>
         <Dock theme={theme.name} onTheme={cycleTheme} />
@@ -1614,8 +1616,8 @@ function Dashboard() {
       </header>
 
       {/* The strip: the whole board or one box opened to fill it, as keys (Alt
-          and a digit works them too). Music is the last, and the rest of the
-          row is its key, with what is playing on it. */}
+          and a digit works them too). Music is the last: its key is the song that
+          is playing, under the date. */}
       <div className="cc-bar">
         <nav className="cc-nav" aria-label="Views">
           <button type="button" className="home" aria-current={openPane === null ? "page" : undefined} aria-keyshortcuts="Alt+0 Escape" onClick={() => setOpenPane(null)} title="The whole board (Alt 0, or Esc)">Board</button>
@@ -1632,6 +1634,7 @@ function Dashboard() {
           ))}
         </nav>
         <StripPlayer player={player} open={openPane === "music"} onOpen={() => setOpenPane("music")} />
+      </div>
       </div>
 
       {/* shift-click marks a row or a dot, so it must not also select the words between two of them */}

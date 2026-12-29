@@ -196,56 +196,46 @@ function TrackBar({ player }: { player: Player }) {
   );
 }
 
-// `bare` is the strip's: a small speaker for the word, and no figure.
-function Volume({ player, id, bare }: { player: Player; id: string; bare?: boolean }) {
+function Volume({ player, id }: { player: Player; id: string }) {
   const { volume, now } = player;
   const off = volume === null;
   return (
     <div className="level" title={off && now?.deviceName ? `${now.deviceName} keeps its own volume` : undefined}>
-      <label htmlFor={id}>{bare ? <><Icon name="volume" size={18} /><span className="vh">Volume</span></> : "Volume"}</label>
+      <label htmlFor={id}>Volume</label>
       <input
-        id={id} type="range" className={bare ? "fader fader--line" : "fader"} min={0} max={100} value={volume ?? 0} disabled={off}
+        id={id} type="range" className="fader" min={0} max={100} value={volume ?? 0} disabled={off}
         style={{ "--at": (volume ?? 0) / 100 } as CSSProperties}
         onChange={e => player.setVolume(Number(e.target.value))}
       />
-      {bare ? null : <span className="fig">{volume}</span>}
+      <span className="fig">{volume}</span>
     </div>
   );
 }
 
-// The last page key, and the player on it. The key is the name, the cover and
-// what is on; a press anywhere on it opens Music. The place in the track runs
-// along its foot, and the keys and the volume follow in boxes of their own.
-// Opened, the player has all of this, so the name stays alone.
+// What is on, under the date: the song is the key that opens Music, the three
+// playback keys stand at its right, and the place in the track runs along the
+// foot of it all. With no song to show, the key says Music. While Music is open
+// the player there has the rest, so the key takes the whole box, pressed in.
 export function StripPlayer({ player, open, onOpen }: { player: Player; open: boolean; onOpen: () => void }) {
   const { now } = player; // null until the first reading is in
-  const on = !open && now?.connected ? now : null;
-  const off = !open && now && !now.connected;
+  const song = now?.connected && now.track ? [now.track, now.artist].filter(Boolean).join(", ") : "";
+  const under = !now ? "" : !now.connected ? "Not connected" : song ? now.artist : "Nothing playing";
   return (
-    <section className={off ? "strip strip--off" : "strip"} aria-label="Music">
-      <button type="button" className="what" aria-current={open ? "page" : undefined} aria-keyshortcuts="Alt+5" onClick={onOpen} title="Open Music (Alt 5)">
-        <span className="name">Music</span>
-        {on?.track ? <Cover now={on} /> : null}
-        {on ? (
-          <span className="who">
-            {on.track ? <span className="t">{on.track}</span> : <span className="a">Nothing playing</span>}
-            {on.track && on.artist ? <span className="a">{on.artist}</span> : null}
-          </span>
-        ) : null}
+    <section className="strip" aria-label="Music">
+      <button
+        type="button" className="what" aria-current={open ? "page" : undefined} aria-keyshortcuts="Alt+5" onClick={onOpen}
+        aria-label={song ? `Music: ${song}` : undefined} title={song ? `${song}. Open Music (Alt 5)` : "Open Music (Alt 5)"}
+      >
+        <span className="t">{song ? now?.track : "Music"}</span>
+        {under ? <span className="a">{under}</span> : null}
       </button>
-      {on ? (
+      {!open && now?.connected ? (
         <>
           <Transport player={player} />
           <TrackBar player={player} />
-          <Volume player={player} id="strip-volume" bare />
         </>
       ) : null}
-      {off ? (
-        <>
-          <p>Spotify is not connected.</p>
-          <a className="btn" href="/api/spotify/login">Connect Spotify</a>
-        </>
-      ) : null}
+      {!open && now && !now.connected ? <a className="btn" href="/api/spotify/login" aria-label="Connect Spotify">Connect</a> : null}
     </section>
   );
 }
