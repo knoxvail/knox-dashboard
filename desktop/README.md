@@ -137,10 +137,10 @@ How it fits together:
 - The board's boot script (`SHELL_BOOT` in `app/layout.tsx`) asks the window
   to drop the title bar and then to show itself, so the first frame is already
   seamless. It then marks `<html data-titlebar="own">`.
-- That mark brings up the keys (`app/_board/frame.tsx`) and drops the board's
-  own keys below them (`globals.css`, after the deck rules). The deck and the lock
-  screen carry `data-tauri-drag-region="deep"`, which Tauri's drag script
-  reads: a press anywhere on them moves the window, except on a key or field.
+- That mark brings up the keys (`app/_board/frame.tsx`), over the end of the
+  deck, where the date is. The deck and the lock screen carry
+  `data-tauri-drag-region="deep"`, which Tauri's drag script reads: a press
+  anywhere on them moves the window, except on a key or field.
 - Every navigation gives the title bar back (`on_navigation` in
   `src-tauri/src/lib.rs`), so a sign-in page, an API route or the error page
   for a site that cannot be reached can always be moved and closed. A page
@@ -194,15 +194,16 @@ with an identifier of its own (`--config` takes a JSON file with the change).
 
 ## Sound
 
-The deck has keys for a background sound, Noise, Rain and Meadow, and one
-for the key clicks, Clicks. The code is `app/_board/sound.tsx`.
+Tools, the first key at the left of the deck, opens on a background sound,
+Noise, Rain or Meadow, with its volume, and on the key clicks. The code is
+`app/_board/sound.tsx`; `app/_board/dock.tsx` draws it.
 
 - **Noise, Rain, Meadow.** One plays at a time. Pressing another crosses
   over to it, and pressing the one that is down turns the sound off. The brown
   noise starts by itself each time the app opens, whatever was on or off when it
   closed. Another choice holds for as long as the window is open, through a
   reload or a trip to a sign-in page.
-- **Clicks** plays a key click on every press of a button or link, and on the
+- **Key clicks** plays a click on every press of a button or link, and on the
   Alt+digit view keys. Each device keeps it as it was left. In the app it is a
   recorded click: 98 ms cut from a sound made with OpenArt, played at 0.15. A
   browser has no recording, so there the click is made in code from a few
@@ -212,7 +213,7 @@ The recordings are Knox's to use and not ours to publish, so they live only in
 this app. The files in `src-tauri/sounds/` are git-ignored, the build packs them
 into the program, and `src-tauri/src/lib.rs` hands them to the page before the
 page's own scripts run, as `window.__dashboardSound` (on the dashboard's own
-addresses only). A browser has none of it, so the three sound keys show only in
+addresses only). A browser has none of it, so the three sounds show only in
 the app. The app builds without the files too: a sound with no file gets no
 key, and without the click file the page makes its own click.
 
@@ -225,7 +226,7 @@ key, and without the click file the page makes its own click.
 
 The app and the site have to agree on the shape of `window.__dashboardSound`
 (`tracks` and `click`). When it changes, deploy the site and reinstall the app
-together, or the sound keys go missing until both are new.
+together, or the sounds go missing until both are new.
 
 ### Remaking the click
 
@@ -298,28 +299,29 @@ loud a sound seems (Zwicker's) puts the rain about 19 dB and the meadow about
 0.11 and 0.155. That was worked out, not judged by ear.
 
 By ear that was still too loud to work to. So each sound has a volume on the
-slider beside the keys, and those two start at 45%, 8 dB under that match. The
+slider under it, and those two start at 45%, 8 dB under that match. The
 noise starts at 70%, which is its match. All the way up is 6 dB over it. The
 page remembers where each slider was left. To change where one starts, edit its
 `at` there and deploy the site; the app does not need a rebuild.
 
-## Top bar tools
+## The dock's tools
 
-The board's top bar has five everyday tools. The page draws them (`app/`);
-this app does the work, in `src-tauri/src/island/`. They exist only in the
-app. The page first asks for them (`island_hello`); a browser, or an app older
-than the page, does not answer, and the page leaves them out.
+Beside Tools, at the left of the deck, are four everyday tools: Copied, Clean,
+Grab text and Shelf. The page draws them (`app/_board/dock.tsx`); this app
+does the work, in `src-tauri/src/island/`. They exist only in the app. The
+page first asks for them (`island_hello`); a browser, or an app older than the
+page, does not answer, and the page leaves them out.
 
-- **Clipboard history.** The app watches the clipboard and keeps what is
-  copied: text, images and file lists, newest first. Picking one puts it back
-  on the clipboard, text as plain text. Pinned items stay until they are
-  unpinned. The rest go after three days or once there are more than 40, and
-  only the 10 newest images keep the full picture; older ones keep their
+- **Copied.** The clipboard's history. The app watches the clipboard and keeps
+  what is copied: text, images and file lists, newest first. Picking one puts
+  it back on the clipboard, text as plain text. Pinned items stay until they
+  are unpinned. The rest go after three days or once there are more than 40,
+  and only the 10 newest images keep the full picture; older ones keep their
   thumbnail. A copy that its program marks as private is never kept. Password
   managers do this, with the clipboard formats
   `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`,
   or `CanIncludeInClipboardHistory` set to 0.
-- **Clean paste.** Takes the newest text in the history and puts it back
+- **Clean.** Takes the newest text in the history and puts it back
   together: lines that a PDF or a narrow column broke apart are joined, a word
   split with a hyphen is made whole, and blank lines, list items and the line
   after a colon keep their breaks. The result goes on the clipboard as plain
@@ -337,30 +339,15 @@ than the page, does not answer, and the page leaves them out.
   out as the real file, or sent to the Recycle Bin. Files in Downloads are
   only listed, never removed. Programs and scripts on the shelf do not open
   from the page; Show in folder opens Explorer, where they can be run.
-- **Launch keys.** Links and files that open with one press, from a list in
-  `%USERPROFILE%\.dashboard\launch.json`. The app reads it on every call and
-  never writes it, so to change the keys, edit the file:
-
-  ```json
-  {
-    "items": [
-      { "label": "Report", "target": "C:/path/to/report.xlsx" },
-      { "label": "Team site", "target": "https://example.com" }
-    ]
-  }
-  ```
-
-  An https link opens in the default browser, and a file or folder opens with
-  its default program (`/` and `\` both work in paths). Anything else is
-  refused: plain http, other kinds of link, relative paths, and paths that are
-  not there. A file the app cannot read shows no keys.
+The app can also open links and files from a list of its own, in
+`%USERPROFILE%\.dashboard\launch.json` (`launch.rs`). The board no longer shows
+those keys, so nothing asks for them, and that code can go with the next build.
 
 | What | Where |
 | --- | --- |
 | Clipboard history | `%LOCALAPPDATA%\app.knox.dashboard\clip\`, encrypted |
 | Shelf | `%USERPROFILE%\Shelf` |
 | Newest downloads | the Downloads folder, as Windows knows it |
-| Launch keys | `%USERPROFILE%\.dashboard\launch.json` |
 
 The clipboard history never leaves the computer. It is encrypted with
 Windows' DPAPI for the signed-in account, so only that account on this
@@ -368,16 +355,16 @@ computer can read it, and it is kept under about 50 MB.
 
 **What the website gets.** These tools make no network requests. The page
 gets, inside the window, only what it draws: the first 120 characters of a
-copied text, small thumbnails, file names, sizes and dates, and launch key
-labels. Full clipboard contents, file contents, folders and paths, and launch
-targets stay in the app; the page names items by opaque ids, and the app
-accepts no path from it. Keep it that way on the page's side: none of what it
-gets should go into a request to the site.
+copied text, small thumbnails, and file names, sizes and dates. Full clipboard
+contents, file contents, folders and paths stay in the app; the page names
+items by opaque ids, and the app accepts no path from it. Keep it that way on
+the page's side: none of what it gets should go into a request to the site.
 
 For tests, environment variables point the tools elsewhere:
 `DASHBOARD_SHELF_DIR`, `DASHBOARD_DOWNLOADS_DIR` and `DASHBOARD_LAUNCH_FILE`
-replace the three places above, and `DASHBOARD_GRAB_NO_OVERLAY` makes grab
-text wait for an image without opening the overlay.
+replace the shelf, the downloads and the launch list, and
+`DASHBOARD_GRAB_NO_OVERLAY` makes grab text wait for an image without opening
+the overlay.
 
 ## What is set up
 
@@ -385,14 +372,14 @@ text wait for an image without opening the overlay.
   `src-tauri/src/lib.rs` does this. For it to work the window has
   `"create": false` in the config and is opened from that file, so leave that
   key as it is.
-- The page gets window commands and the top bar tools' commands, nothing
-  else. `src-tauri/capabilities/default.json` lists them: drop the title bar,
-  show, minimize, maximize, close, drag, and each tool command by name.
+- The page gets window commands and the dock's commands, nothing else.
+  `src-tauri/capabilities/default.json` lists them: drop the title bar, show,
+  minimize, maximize, close, drag, and each tool command by name.
   `src-tauri/build.rs` declares the app's commands, so a command that is not
   granted there cannot run. Tauri counts the hosted site as the app's own
   page, so anything added there is handed to that site; keep it to what the
-  window needs. The sounds and the back key reach the page through scripts
-  the window runs on load, not through commands.
+  window needs. The sounds and the back key reach the page through scripts the
+  window runs on load, not through commands.
 - `"dragDropEnabled": false` turns off Tauri's own file-drop handling. With it
   on, drag and drop inside the page does not work on Windows.
 - The app keeps its own cookies and storage, apart from the browser. Gmail and

@@ -1,10 +1,10 @@
-// The bridge to the desktop app's own tools for the deck: the clipboard
-// history, grab text, the shelf and the launch keys. Every native call the
-// deck makes goes through here, over the same raw bridge frame.tsx uses
+// The bridge to the desktop app's own tools for the dock: the clipboard
+// history, clean, grab text and the shelf. Every native call the
+// dock makes goes through here, over the same raw bridge frame.tsx uses
 // (window.__TAURI_INTERNALS__.invoke), which only exists inside the app.
 //
 // getIsland() resolves to null in a normal browser tab, during the server
-// render, or when the app does not answer island_hello, and the deck then
+// render, or when the app does not answer island_hello, and the dock then
 // leaves those tools out.
 //
 // For working on the page without the app: on localhost only, with
@@ -37,8 +37,6 @@ export type ShelfItem = {
   thumb?: string;
 };
 
-export type LaunchItem = { id: string; label: string };
-
 export type GrabOutcome = { seq: number; ok: boolean; lines?: number; reason?: "cancelled" | "no-text" | "failed" };
 
 export type IslandRev = { clip: number; shelf: number; grab: GrabOutcome | null };
@@ -64,8 +62,6 @@ export type Island = {
   shelfRemove(id: string): Promise<void>;
   /** starts a native drag of the file; call it while the button is still held */
   shelfDrag(id: string): Promise<void>;
-  launchList(): Promise<LaunchItem[]>;
-  launch(id: string): Promise<void>;
 };
 
 type InvokeOptions = { headers?: Record<string, string> };
@@ -118,8 +114,6 @@ function wrap(invoke: Invoke): Island {
     shelfShow: (id) => run("shelf_show", { id }),
     shelfRemove: (id) => run("shelf_remove", { id }),
     shelfDrag: (id) => run("shelf_drag", { id }),
-    launchList: () => invoke("launch_list") as Promise<LaunchItem[]>,
-    launch: (id) => run("launch", { id }),
   };
 }
 
@@ -322,11 +316,6 @@ function mockIsland(): Island {
     { id: id(), name: "export.csv", size: 52_000, at: now - 9 * MIN, source: "downloads" },
     { id: id(), name: "invoice-1042.pdf", size: 120_000, at: now - 5 * 60 * MIN, source: "downloads" },
   ];
-  const apps: LaunchItem[] = [
-    { id: "calculator", label: "Calculator" },
-    { id: "notepad", label: "Notepad" },
-    { id: "explorer", label: "File Explorer" },
-  ];
 
   const later = <T,>(value: T, ms = 90) => new Promise<T>((done) => setTimeout(() => done(value), ms));
   // a command asked to fail, for seeing the error notes
@@ -423,11 +412,6 @@ function mockIsland(): Island {
     shelfDrag: (key) =>
       act("shelf_drag", () => {
         if (!findFile(key)) throw "That file isn\u2019t there anymore.";
-      }),
-    launchList: () => act("launch_list", () => apps),
-    launch: (key) =>
-      act("launch", () => {
-        if (!apps.some((a) => a.id === key)) throw "That launch key isn\u2019t in the list anymore.";
       }),
   };
 }

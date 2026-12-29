@@ -3,6 +3,9 @@
 // Shared by the board's boxes: the rows the API hands back, the one icon set,
 // and the few helpers more than one box needs.
 
+import { useEffect, useRef } from "react";
+import type { RefObject } from "react";
+
 export type Task = { id: string; title: string; order?: number | null; notes?: string; rating?: number | null };
 // priority, on anything here: high priority, by Knox's mark. Its dot glows on the
 // map, and in the queue it is what holds a row at the top.
@@ -264,3 +267,22 @@ export function htmlToText(html: string): string {
 // (a slider is an input too, but nothing is typed into it)
 export const isTextField = (el: Element | null): boolean =>
   !!el && ((el.tagName === "INPUT" && (el as HTMLInputElement).type !== "range") || el.tagName === "TEXTAREA" || (el as HTMLElement).isContentEditable);
+
+// Closes what a key opened, on Escape or a press outside `box` (and outside
+// `beside`, where the keys that opened it are somewhere else). Escape goes no
+// further, so the board does not also put back the box that fills it.
+export function useDismiss(open: boolean, box: RefObject<HTMLElement>, close: () => void, beside?: RefObject<HTMLElement>) {
+  const latest = useRef(close);
+  latest.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      const at = e.target as Node;
+      if (box.current && !box.current.contains(at) && !beside?.current?.contains(at)) latest.current();
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); latest.current(); } };
+    document.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => { document.removeEventListener("pointerdown", onDown, true); window.removeEventListener("keydown", onKey, true); };
+  }, [open, box, beside]);
+}

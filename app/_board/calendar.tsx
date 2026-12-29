@@ -351,7 +351,7 @@ function LinkForm({ onAdd }: { onAdd: (link: string) => Promise<string | null> }
   );
 }
 
-const troubleOf = (c: Cal) => (c.state === "off" ? `“${c.name}” isn’t shared any more.` : `“${c.name}” did not answer. Refresh to try again.`);
+const troubleOf = (c: Cal) => (c.state === "off" ? `“${c.name}” isn’t shared any more.` : `“${c.name}” did not answer. It is tried again every few minutes.`);
 
 function Sources({ cal }: { cal: ReturnType<typeof useCalendar> }) {
   const [asking, setAsking] = useState<string | null>(null); // the one he is about to take off
@@ -423,7 +423,7 @@ export function CalendarPane({ open, onToggle, cal, onMakeTask }: {
       {state === "loading" ? (
         <div className="pane-body" aria-busy="true"><div className="cal-row skeleton" aria-hidden /></div>
       ) : state === "down" ? (
-        <div className="pane-body"><p className="pane-empty">Your calendar did not answer. Refresh to try again.</p></div>
+        <div className="pane-body"><p className="pane-empty">Your calendar did not answer. It is tried again every few minutes.</p></div>
       ) : state === "out" ? (
         open ? (
           <div className="pane-body cal-start"><h3>Connect your calendar</h3><LinkForm onAdd={cal.add} /></div>

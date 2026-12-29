@@ -1,0 +1,62 @@
+/* Today (app/_board/today.tsx): a list read from the top down. One size for what
+   is next, one for the rest, and one filled key. Its lines have no boxes, so the
+   queue under it, which is boxed, stays the quieter of the two. */
+
+.today-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); flex: none; height: 78px; padding: var(--space-2xs) var(--pad) 0; }
+.today-head h2 { margin: 0 0 0 calc(-1 * var(--space-3xs)); max-width: none; font-family: var(--font-title); font-size: 1.6875rem; font-weight: 600; letter-spacing: 0.045em; line-height: 1.15; text-transform: uppercase; color: var(--color-ink); }
+.today-left { display: flex; align-items: baseline; gap: var(--space-xs); margin: 0; max-width: none; white-space: nowrap; color: var(--color-soft); }
+.today-left b { font-family: var(--font-display); font-size: 2.5rem; font-weight: 400; line-height: 1; font-variant-numeric: lining-nums; font-variation-settings: "opsz" 28; color: var(--color-ink); }
+.today-body { flex: 1; min-height: 0; overflow-y: auto; }
+.today-body :is(ol, ul) { margin: 0; padding: 0; list-style: none; }
+
+/* One item: its number, which is its key, and its title. It answers for half the
+   gap on each side of it, so a drop between two of them still lands. */
+.today-card { position: relative; isolation: isolate; display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 18px; align-items: start; padding: 0 var(--pad); }
+.today-card + .today-card { margin-top: 18px; }
+.today-card::after { content: ""; position: absolute; z-index: -1; inset: -9px 0; }
+.today-card.is-dragging { opacity: 0.4; }
+.today-card[data-over]::before { content: ""; position: absolute; left: var(--pad); right: var(--pad); height: 2px; background: var(--color-accent); }
+.today-card[data-over="top"]::before { top: -10px; }
+.today-card[data-over="bottom"]::before { bottom: -10px; }
+
+.today-key { position: relative; display: grid; place-items: center; width: 52px; height: 52px; padding: 0; border: 1px solid var(--rim-section); background: color-mix(in oklab, var(--color-ink) 5%, transparent); box-shadow: inset 0 1px 0 var(--rim-item); color: var(--color-ink-2); font: 400 1.5625rem/1 var(--font-display); font-variant-numeric: lining-nums; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
+button.today-key { cursor: pointer; }
+.today-key[data-high] { color: var(--color-glow); }
+.today-key .check { position: absolute; inset: 0; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.2; opacity: 0; }
+button.today-key:hover { background: var(--color-ink); color: var(--color-paper); }
+.today-key:hover .n { opacity: 0; }
+button.today-key:hover .check { opacity: 1; }
+.today-key:active { background: var(--color-ink-2); }
+
+.today-body .t { align-self: center; min-width: 0; padding: var(--space-3xs) 0; font-size: 1.125rem; line-height: 25px; color: var(--color-ink-2); overflow-wrap: anywhere; cursor: pointer; }
+.today-body .t > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.today-body .t:hover { color: var(--color-ink); text-decoration: underline; text-decoration-color: var(--glass-hi); text-underline-offset: 0.22em; }
+
+/* what is next */
+.today-card.is-next { padding-bottom: var(--space-xs); }
+.is-next > .today-key { border-color: var(--color-accent); background: var(--color-accent); box-shadow: inset 0 1px 0 color-mix(in oklab, var(--color-ink) 34%, transparent); color: var(--color-accent-ink); font-size: 1.875rem; }
+.is-next > .today-key[data-high] { border-color: var(--color-glow); background: var(--color-glow); }
+.is-next > button.today-key:hover { background: var(--color-glow); color: var(--color-accent-ink); }
+.is-next > button.today-key[data-high]:hover { background: var(--color-accent); }
+.is-next > .t { align-self: start; padding: 7px 0 0; font-size: 1.625rem; line-height: 32px; color: var(--color-ink); text-wrap: balance; }
+
+/* the foot: what is finished, in one line that opens */
+.today-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); height: 62px; padding: 0 var(--pad) 0 calc(var(--pad) + 70px); color: var(--color-soft); }
+.today-foot:empty { height: 24px; }
+.today-none + .today-foot:not(:empty) { height: 40px; padding: 0 var(--pad) 14px; }
+.today-fold, .today-clear { padding: var(--space-2xs) 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.today-fold:hover, .today-clear:hover { color: var(--color-ink); text-decoration: underline; text-underline-offset: 0.22em; }
+.today-fin { padding-bottom: 20px; }
+.today-fin li { display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 18px; align-items: start; padding: 0 var(--pad); }
+.today-fin li + li { margin-top: 10px; }
+.today-fin .today-key { justify-self: end; width: 36px; height: 36px; color: var(--color-muted); }
+.today-fin .today-key .check { opacity: 1; }
+.today-fin .t { font-size: var(--text-md); color: var(--color-muted); }
+.today-clear { display: block; margin: var(--space-sm) 0 0 calc(var(--pad) + 70px); color: var(--color-ink-2); font-weight: 500; }
+
+/* nothing left, nothing yet, and the wait for the first read */
+.today-none { margin: 0; max-width: none; padding: var(--space-2xs) var(--pad) var(--space-sm); font-size: 1.625rem; line-height: 32px; color: var(--color-soft); }
+.today-none.is-empty { font-size: 1.125rem; line-height: 27px; }
+.today-wait { align-self: center; width: 70%; height: 1.125rem; background: var(--color-wash-2); }
+
+@media (prefers-reduced-motion: reduce) { .today-key { transition: none; } }

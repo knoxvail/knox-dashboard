@@ -1,29 +1,28 @@
 "use client";
 
 // Sound for the board: a background sound to work to, and a soft click under
-// the keys. Both are switches on the deck.
+// the keys. Both are switches in the dock, under Tools (dock.tsx). The sound
+// itself runs from here, whether Tools is open or not.
 //
 // The background sounds are recordings that ship inside the desktop app only.
 // They are not ours to publish, so they are in neither the repo nor the site.
 // The app hands them to the page before any of the page's own scripts run, as
 // window.__dashboardSound.tracks (data: URLs, each with the part that loops).
-// A browser has no such thing, so there these keys do not show.
+// A browser has no such thing, so there Tools shows no sounds.
 //
 // Each time the app opens, the first of them, the brown noise, starts by
 // itself. Another sound, or none, is a choice for as long as the window stays
 // open: a reload or a trip to a sign-in page keeps it, a restart does not. The
-// slider beside the keys is the volume of the one that is on. Each sound keeps
+// slider under the sounds is the volume of the one that is on. Each sound keeps
 // its own, on this device, for good.
 //
 // The click comes the same way: the app hands over a recorded key click
-// (window.__dashboardSound.click, a short WAV), decoded as the deck mounts
+// (window.__dashboardSound.click, a short WAV), decoded as the dock mounts
 // so the first press already has it. A browser has no recording, so there the
 // click is made here from a few milliseconds of shaped noise: a sharp strike
 // as the key goes down, a softer one as it bottoms out.
 
-import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties } from "react";
-import { Icon } from "./kit";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 // The background sounds, in the order of their keys. The files read the same on
 // a loudness meter, but deep noise sounds far softer than rain or birdsong at
@@ -237,9 +236,10 @@ async function playSound(s: Sound): Promise<boolean> {
   return true;
 }
 
-// ---- The deck keys ---------------------------------------------------------------
+// ---- What the dock works ----------------------------------------------------------
+// Used once, by the dock, which is there for as long as the board is.
 
-export function SoundKeys() {
+export function useSound() {
   const [sounds, setSounds] = useState<Sound[]>([]); // the ones this app came with
   const [sound, setSound] = useState<SoundId | null>(null);
   const [dial, setDial] = useState<Sound>(SOUNDS[0]); // the one the slider is for: what is on, or was last
@@ -267,7 +267,7 @@ export function SoundKeys() {
     } catch {}
     const first = last === "off" ? undefined : here.find((s) => s.id === last) ?? here[0];
     if (first) play(first);
-    return stopSound; // nothing keeps playing once the deck is gone
+    return stopSound; // nothing keeps playing once the board is gone
   }, [play]);
 
   useEffect(() => {
@@ -295,48 +295,27 @@ export function SoundKeys() {
   }, [clicks]);
 
   // the key that is down goes up; any other goes down and lets that one up
-  const pressSound = (s: Sound) => {
+  const press = useCallback((s: Sound) => {
     const off = s.id === sound;
     try { sessionStorage.setItem(SOUND_KEY, off ? "off" : s.id); } catch {}
     if (!off) return play(s);
     stopSound();
     setSound(null);
-  };
+  }, [sound, play]);
 
-  const turn = (at: number) => {
+  const turn = useCallback((at: number) => {
     setVolumeOf(dial, at);
     setVolume(volumes);
     try { localStorage.setItem(VOLUME_KEY, JSON.stringify(volumes)); } catch {}
-  };
+  }, [dial]);
 
-  const toggleClicks = () => {
+  const toggleClicks = useCallback(() => {
     const next = !clicks;
     try { localStorage.setItem(CLICKS_KEY, next ? "1" : "0"); } catch {}
     setClicks(next);
-  };
+  }, [clicks]);
 
-  return (
-    <>
-      {sounds.length > 0 && (
-        <div className="bank" role="group" aria-label="Background sound">
-          {sounds.map((s) => (
-            <button key={s.id} type="button" className="btn" aria-pressed={s.id === sound} onClick={() => pressSound(s)} title={s.id === sound ? `Turn ${s.what} off` : `Play ${s.what}`}>
-              {s.name}
-            </button>
-          ))}
-          <div className="level" title={sound ? `Volume of ${dial.what}` : "Nothing is on"}>
-            <label htmlFor="sound-volume" aria-hidden="true"><Icon name="volume" /></label>
-            <input
-              id="sound-volume" type="range" className="fader" min={0} max={100} value={volume[dial.id]} disabled={!sound}
-              aria-label={`Volume of ${dial.what}`} style={{ "--at": volume[dial.id] / 100 } as CSSProperties}
-              onChange={(e) => turn(Number(e.target.value))}
-            />
-          </div>
-        </div>
-      )}
-      <button type="button" className="btn" aria-pressed={clicks} onClick={toggleClicks} title={clicks ? "Turn the key clicks off" : "Turn the key clicks on"}>
-        Clicks
-      </button>
-    </>
-  );
+  const level = volume[dial.id];
+  return useMemo(() => ({ sounds, sound, dial, level, clicks, press, turn, toggleClicks }), [sounds, sound, dial, level, clicks, press, turn, toggleClicks]);
 }
+export type SoundDesk = ReturnType<typeof useSound>;

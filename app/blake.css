@@ -54,6 +54,9 @@
 [data-pane="blake"] .bk-drop.is-busy { color: var(--color-ink-2); }
 [data-pane="blake"] .bk-drop.is-live { border-color: var(--color-accent); color: var(--color-ink); }
 [data-pane="blake"].is-open .bk-drop { flex: 0 1 28rem; }
+/* a file is over the window: this is one of the two boxes that take it */
+[data-pane="blake"][data-invite] { outline: 2px dashed var(--color-accent); outline-offset: -5px; }
+[data-pane="blake"][data-invite] .bk-drop { border-color: transparent; color: var(--color-ink); }
 [data-pane="blake"].is-open .bk-foot > a { margin-left: auto; }
 
 /* ---- The Add window -----------------------------------------------------------
