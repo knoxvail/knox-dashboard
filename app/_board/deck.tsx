@@ -1,9 +1,9 @@
 "use client";
 
-// The deck, right of the dock (dock.tsx): a few readings on each side of the
-// clock, and the date. At the clock's left, the weather where he is and the
-// time in Nashville and Boise; at its right, the rates and the Health Center
-// census. The clock itself, with the focus timer on it, is in clock.tsx.
+// The deck, right of the dock (dock.tsx): a row of readings, then the clock with
+// the date beside it. The readings are the weather where he is, the time in
+// Nashville and Boise, the rates and the Health Center census. The clock itself,
+// with the focus timer on it, is in clock.tsx.
 //
 // Everything here only reads: the rates and the census from this site, the
 // weather from Open-Meteo.
@@ -292,13 +292,11 @@ export const DeckMiddle = memo(function DeckMiddle() {
         <Weather />
         <Away area="nash" place="Nashville" zone="America/Chicago" now={now} />
         <Away area="boise" place="Boise" zone="America/Boise" now={now} />
-      </div>
-      <DeckClock />
-      <div className="dk-reads">
         <RateReading area="tenyr" label="10-yr" what="10-year Treasury yield" rate={tenYear} />
         <RateReading area="sofr" label="SOFR" what="SOFR" rate={sofr} />
         <CensusReading days={census} />
       </div>
+      <DeckClock />
     </div>
   );
 });
