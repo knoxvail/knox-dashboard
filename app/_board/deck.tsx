@@ -1,29 +1,21 @@
 "use client";
 
-// The deck around the clock. At its left, the date and a few readings: the
-// rates, the Health Center census, the weather where he is, and the time in
-// Nashville and Boise. At its right, the add field (which also does deal
-// math), the desktop app's tools, and the keys that were there before. The
-// focus timer hangs off the clock's top right, the way AM or PM hangs off its
-// foot. The clock itself is DeckClock in clock.tsx, untouched.
+// The deck, right of the dock (dock.tsx): a few readings on each side of the
+// clock, and the date. At the clock's left, the weather where he is and the
+// time in Nashville and Boise; at its right, the rates and the Health Center
+// census. The clock itself, with the focus timer on it, is in clock.tsx.
 //
 // Everything here only reads: the rates and the census from this site, the
-// weather from Open-Meteo. The add field writes through the board's own add.
+// weather from Open-Meteo.
 
 import "../deck.css";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from "react";
-import { useNow } from "./clock";
-import { keyClick } from "./sound";
-import { dealMath } from "./dealmath";
-import { localIso } from "./kit";
-import { IslandTools } from "./island-tools";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { DeckClock, useNow } from "./clock";
+import { localIso, useDismiss } from "./kit";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-
-// measures before paint in the browser; the server render has nothing to measure
-const useMeasure = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 // Runs fn now and then every `ms` while the page is showing. A page that comes
 // back after longer than that away runs it at once.
@@ -55,27 +47,16 @@ function isoWeek(d: Date): number {
   return Math.ceil(((t.getTime() - Date.UTC(t.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
 }
 
-// Closes a popover on Escape or a press outside it. Escape goes no further,
-// so the board does not also close the page that is open.
-function useDismiss(open: boolean, box: RefObject<HTMLElement>, close: () => void) {
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) close(); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
-    document.addEventListener("pointerdown", onDown, true);
-    window.addEventListener("keydown", onKey, true);
-    return () => { document.removeEventListener("pointerdown", onDown, true); window.removeEventListener("keydown", onKey, true); };
-  }, [open, box, close]);
-}
+// ---- The readings ---------------------------------------------------------------
 
-// ---- Left: the date and the readings ------------------------------------------
-
-function Cell({ area, label, title, children }: { area: string; label?: ReactNode; title?: string; children?: ReactNode }) {
-  const empty = children == null;
+// One reading: a quiet label over its figure. With nothing to show yet it holds
+// its place, empty.
+function Reading({ area, label, title, children }: { area: string; label: ReactNode; title?: string; children?: ReactNode }) {
+  if (children == null) return <div className={`dk-r dk-${area}`} data-empty="" />;
   return (
-    <div className={`dk-cell dk-${area}`} title={empty ? undefined : title} data-empty={empty || undefined}>
-      {!empty && <span className="dk-label">{label}</span>}
-      {!empty && <span className="dk-value">{children}</span>}
+    <div className={`dk-r dk-${area}`} title={title}>
+      <span className="k">{label}</span>
+      <span className="v">{children}</span>
     </div>
   );
 }
@@ -119,38 +100,33 @@ function useCensus() {
   return days;
 }
 
-function RateCell({ area, label, what, rate }: { area: string; label: string; what: string; rate: Rate }) {
+function RateReading({ area, label, what, rate }: { area: string; label: string; what: string; rate: Rate }) {
   return (
-    <Cell area={area} label={label} title={rate ? `${what}, ${rate.value.toFixed(2)}% on ${dayName(rate.asOf)}` : undefined}>
-      {rate ? <b className="dk-fig">{rate.value.toFixed(2)}%</b> : null}
-    </Cell>
+    <Reading area={area} label={label} title={rate ? `${what}, ${rate.value.toFixed(2)}% on ${dayName(rate.asOf)}` : undefined}>
+      {rate ? `${rate.value.toFixed(2)}%` : null}
+    </Reading>
   );
 }
 
-function CensusCell({ days }: { days: CensusDay[] }) {
+function CensusReading({ days }: { days: CensusDay[] }) {
   const last = days[days.length - 1];
   const prev = days.length > 1 ? days[days.length - 2] : undefined;
-  if (!last) return <Cell area="cen" />;
-  const change = prev ? last.total - prev.total : null;
-  const said = change === null ? "" : change === 0 ? `, the same as ${dayName(prev!.date)}` : `, ${change > 0 ? "up" : "down"} ${Math.abs(change)} from ${dayName(prev!.date)}`;
+  if (!last) return <Reading area="cen" label="Census" />;
+  const change = prev ? last.total - prev.total : 0;
+  const said = !prev ? "" : change === 0 ? `, the same as ${dayName(prev.date)}` : `, ${change > 0 ? "up" : "down"} ${Math.abs(change)} from ${dayName(prev.date)}`;
   return (
-    <Cell area="cen" label="Census" title={`Billed census, ${dayName(last.date)}: ${last.total}${said}`}>
-      <b className="dk-fig">{last.total}</b>
-      {change ? <span className="dk-change">{change > 0 ? `+${change}` : `\u2212${-change}`}</span> : null}
-    </Cell>
+    <Reading area="cen" label="Census" title={`Billed census, ${dayName(last.date)}: ${last.total}${said}`}>
+      {last.total}
+      {change !== 0 && <small>{change > 0 ? `+${change}` : `\u2212${-change}`}</small>}
+    </Reading>
   );
 }
 
-// Another city's time, its figures in the figure face like the clock's
+// Another city's time
 function Away({ area, place, zone, now }: { area: string; place: string; zone: string; now: Date }) {
   const text = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" }).format(now);
-  const [hm, ampm = ""] = text.split(/\s+/);
-  return (
-    <Cell area={area} label={place} title={`${place}, ${text}`}>
-      <b className="dk-fig">{hm}</b>
-      <span className="dk-unit">{ampm}</span>
-    </Cell>
-  );
+  const [hm, half = ""] = text.split(/\s+/);
+  return <Reading area={area} label={place} title={`${place}, ${text}`}>{hm}<small>{half}</small></Reading>;
 }
 
 // ---- The weather ------------------------------------------------------------------
@@ -193,13 +169,13 @@ async function readSky(c: City): Promise<Sky | null> {
   const times: string[] = Array.isArray(d?.hourly?.time) ? d.hourly.time : [];
   if (typeof temp !== "number" || !now) return null;
   // the rest of today, in the place's own time, from this hour on
-  let next = "dry today";
+  let next = "Dry today";
   const start = times.findIndex((t) => t.slice(0, 13) >= now);
   for (let i = Math.max(start, 0); start >= 0 && i < times.length; i += 1) {
     const chance = Number(d.hourly.precipitation_probability?.[i] ?? 0);
     const mm = Number(d.hourly.precipitation?.[i] ?? 0);
     if (chance >= 50 || mm >= 0.5) {
-      const what = SNOW.has(Number(d.hourly.weather_code?.[i])) ? "snow" : "rain";
+      const what = SNOW.has(Number(d.hourly.weather_code?.[i])) ? "Snow" : "Rain";
       next = i === start ? `${what} now` : `${what} by ${hourName(times[i])}`;
       break;
     }
@@ -263,7 +239,9 @@ function CityPicker({ onPick, onClose }: { onPick: (c: City) => void; onClose: (
   );
 }
 
-function WeatherCell() {
+// What is coming, over what it is now. The one reading that is also a key: it
+// asks for the city.
+function Weather() {
   const [city, setCity] = useState<City | null>(null);
   const [ready, setReady] = useState(false);
   const [sky, setSky] = useState<Sky | null>(null);
@@ -288,261 +266,49 @@ function WeatherCell() {
     close();
   };
 
-  const title = city
-    ? sky ? `${city.name}: ${sky.temp}\u00b0F now, ${sky.next}. Click to change the city` : `${city.name}. Click to change the city`
-    : "Choose the city for the weather";
+  const title = !city ? "Choose the city for the weather"
+    : `${city.name}${sky ? `: ${sky.temp}\u00b0F now, ${sky.next.toLowerCase()}` : ""}. Click to change the city`;
   return (
-    <div className="dk-cell dk-wx" ref={box}>
-      <button type="button" ref={key} className="dk-wx-key" onClick={() => setAsking((a) => !a)} aria-expanded={asking} aria-haspopup="dialog" title={ready ? title : undefined}>
-        {ready && <span className="dk-label">{city ? city.name : "Weather"}</span>}
-        {ready && (
-          <span className="dk-value">
-            {!city && <span className="dk-set">Set city</span>}
-            {city && sky && (
-              <>
-                <b className="dk-fig">{sky.temp}&deg;</b>
-                <span className="dk-words">, {sky.next}</span>
-              </>
-            )}
-          </span>
-        )}
+    <div className="dk-wx" ref={box}>
+      <button type="button" ref={key} className="dk-r" onClick={() => setAsking((a) => !a)} aria-expanded={asking} aria-haspopup="dialog" title={ready ? title : undefined}>
+        {ready && <span className="k">{!city ? "Weather" : sky ? sky.next : city.name}</span>}
+        {ready && !city && <span className="v set">Set city</span>}
+        {sky && <span className="v">{sky.temp}&deg;</span>}
       </button>
       {asking && <CityPicker onPick={pick} onClose={close} />}
     </div>
   );
 }
 
-function DateBlock({ now }: { now: Date }) {
-  return (
-    <time className="dk-date" dateTime={localIso(now)}>
-      <span className="dk-weekday">{now.toLocaleDateString("en-US", { weekday: "long" })}</span>
-      <span className="dk-day">{now.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</span>
-      <span className="dk-week">Week {isoWeek(now)}, Q{Math.floor(now.getMonth() / 3) + 1}</span>
-    </time>
-  );
-}
+// ---- The deck -----------------------------------------------------------------------
 
-export function DeckLeft() {
+export const DeckMiddle = memo(function DeckMiddle() {
   const now = useNow();
   const { tenYear, sofr } = useRates();
   const census = useCensus();
   return (
-    <div className="dk-left">
-      <DateBlock now={now} />
-      <RateCell area="tenyr" label="10-yr" what="10-year Treasury yield" rate={tenYear} />
-      <RateCell area="sofr" label="SOFR" what="SOFR" rate={sofr} />
-      <CensusCell days={census} />
-      <WeatherCell />
-      <Away area="nash" place="Nashville" zone="America/Chicago" now={now} />
-      <Away area="boise" place="Boise" zone="America/Boise" now={now} />
-    </div>
-  );
-}
-
-// ---- The focus timer ------------------------------------------------------------
-// 25 or 50 minutes. The end time is kept on this device, so a reload keeps it.
-// The key shows the minutes left while it runs, and a click then stops it.
-
-const FOCUS_KEY = "knox_focus";
-const LENGTHS = [25, 50] as const;
-
-function FocusKey() {
-  const [end, setEnd] = useState<number | null>(null);
-  const [done, setDone] = useState(false);
-  const [menu, setMenu] = useState(false);
-  const [, redraw] = useState(0);
-  const box = useRef<HTMLDivElement>(null);
-  const key = useRef<HTMLButtonElement>(null);
-  const items = useRef<(HTMLButtonElement | null)[]>([]);
-
-  useEffect(() => {
-    try {
-      const saved = Number(JSON.parse(localStorage.getItem(FOCUS_KEY) || "null")?.end);
-      if (saved > Date.now()) setEnd(saved);
-      else localStorage.removeItem(FOCUS_KEY);
-    } catch {}
-  }, []);
-
-  // wake when the minute shown changes, and at the end
-  useEffect(() => {
-    if (!end) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const arm = () => {
-      const left = end - Date.now();
-      if (left <= 0) {
-        try { localStorage.removeItem(FOCUS_KEY); } catch {}
-        keyClick();
-        setEnd(null);
-        setDone(true);
-        return;
-      }
-      redraw((n) => n + 1);
-      timer = setTimeout(arm, Math.min((left % MIN || MIN) + 25, left));
-    };
-    arm();
-    const onShow = () => { if (!document.hidden) { clearTimeout(timer); arm(); } };
-    document.addEventListener("visibilitychange", onShow);
-    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", onShow); };
-  }, [end]);
-
-  // "Done" for a few seconds, then back to "Focus"
-  useEffect(() => {
-    if (!done) return;
-    const t = setTimeout(() => setDone(false), 4000);
-    return () => clearTimeout(t);
-  }, [done]);
-
-  const close = useCallback(() => { setMenu(false); key.current?.focus(); }, []);
-  useDismiss(menu, box, close);
-  useEffect(() => { if (menu) items.current[0]?.focus(); }, [menu]);
-
-  const start = (minutes: number) => {
-    const at = Date.now() + minutes * MIN;
-    try { localStorage.setItem(FOCUS_KEY, JSON.stringify({ end: at, minutes })); } catch {}
-    setDone(false);
-    setEnd(at);
-    close();
-  };
-  const stop = () => {
-    try { localStorage.removeItem(FOCUS_KEY); } catch {}
-    setEnd(null);
-  };
-  const press = () => {
-    if (end) stop();
-    else setMenu((m) => !m);
-  };
-  const onMenuKey = (e: ReactKeyboardEvent) => {
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    e.preventDefault();
-    const i = items.current.findIndex((b) => b === document.activeElement);
-    const next = (i + (e.key === "ArrowDown" ? 1 : -1) + LENGTHS.length) % LENGTHS.length;
-    items.current[next]?.focus();
-  };
-
-  const left = end ? Math.max(1, Math.ceil((end - Date.now()) / MIN)) : 0;
-  const label = end ? `Stop the focus timer, ${left} ${left === 1 ? "minute" : "minutes"} left` : done ? "Focus time is up" : "Start a focus timer";
-  return (
-    <div className="dk-focus" ref={box}>
-      <button
-        type="button" ref={key} className="dk-focus-key" onClick={press}
-        aria-pressed={!!end} aria-expanded={end ? undefined : menu} aria-haspopup={end ? undefined : "menu"}
-        aria-label={label} title={label}
-      >
-        {end ? <><b className="dk-fig">{left}</b> min</> : done ? "Done" : "Focus"}
-      </button>
-      {menu && (
-        <div className="dk-pop dk-menu" role="menu" aria-label="Focus for" data-tauri-drag-region="false" onKeyDown={onMenuKey}>
-          {LENGTHS.map((m, i) => (
-            <button key={m} type="button" role="menuitem" ref={(b) => { items.current[i] = b; }} onClick={() => start(m)}>
-              <b className="dk-fig">{m}</b> minutes
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ---- The add field --------------------------------------------------------------
-// Enter adds what is typed to the queue, the same way the queue's own field
-// does. When what is typed is math, the answer shows at the field's end as it
-// is typed, and Enter copies it instead, adding nothing. Esc clears and leaves.
-
-// Copies the way the board's windows do: the clipboard, or the older way where
-// a webview turns the clipboard down. Says whether it took.
-async function copyText(text: string, back: HTMLElement | null): Promise<boolean> {
-  const ok = await navigator.clipboard?.writeText(text).then(() => true, () => false);
-  if (ok) return true;
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.setAttribute("readonly", "");
-  ta.style.position = "fixed";
-  ta.style.left = "-9999px";
-  document.body.appendChild(ta);
-  ta.select();
-  let took = false;
-  try { took = document.execCommand("copy"); } catch {}
-  ta.remove();
-  back?.focus();
-  return took;
-}
-
-function AddField({ onAdd }: { onAdd: (title: string) => Promise<string | null> }) {
-  const [text, setText] = useState("");
-  const [flash, setFlash] = useState<string | null>(null);
-  const [room, setRoom] = useState(0);
-  const field = useRef<HTMLInputElement>(null);
-  const said = useRef<HTMLOutputElement>(null);
-  const flashTimer = useRef<ReturnType<typeof setTimeout>>();
-  const math = useMemo(() => dealMath(text), [text]);
-
-  const say = (words: string) => {
-    setFlash(words);
-    clearTimeout(flashTimer.current);
-    flashTimer.current = setTimeout(() => setFlash(null), 1600);
-  };
-  useEffect(() => () => clearTimeout(flashTimer.current), []);
-
-  // what is typed stops short of the answer, however long the answer is
-  useMeasure(() => {
-    setRoom(said.current ? said.current.offsetWidth : 0);
-  }, [math, flash]);
-
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      setText("");
-      field.current?.blur();
-      return;
-    }
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-    e.preventDefault();
-    if (math) {
-      if (math.copy) copyText(math.copy, field.current).then((ok) => say(ok ? "Copied" : "Couldn\u2019t copy"));
-      return;
-    }
-    const title = text.trim();
-    if (!title) return;
-    setText("");
-    onAdd(title).then((id) => {
-      if (id) say("Added to the queue");
-      else setText((now) => now || title); // the board has said it failed; give the words back
-    });
-  };
-
-  return (
-    <div className="dk-add">
-      <label className="vh" htmlFor="dk-add-field">Add to the queue, or do math</label>
-      <input
-        id="dk-add-field" ref={field} type="text" value={text} placeholder="Add to the queue, or do math"
-        autoComplete="off" spellCheck={false} enterKeyHint="done" maxLength={500}
-        onChange={(e) => setText(e.target.value)} onKeyDown={onKeyDown}
-        style={room ? { paddingRight: `calc(${room}px + var(--space-sm) * 2)` } : undefined}
-      />
-      <output ref={said} htmlFor="dk-add-field" aria-live="polite" className="dk-said" data-flash={flash ? "" : undefined}>
-        {flash ?? (math && (
-          <>
-            {math.figure && <b className="dk-fig">{math.figure}</b>}
-            {math.words && <span>{math.words}</span>}
-          </>
-        ))}
-      </output>
-    </div>
-  );
-}
-
-// The right of the deck. `children` are the keys that were on the deck before
-// (the sound keys, the colourway and Refresh); they keep working as they did.
-export function DeckRight({ onAdd, children }: { onAdd: (title: string) => Promise<string | null>; children: ReactNode }) {
-  return (
-    <>
-      <FocusKey />
-      <div className="dk-right">
-        <div className="dk-island"><IslandTools /></div>
-        <AddField onAdd={onAdd} />
-        <div className="dk-room">{children}</div>
+    <div className="dk-mid">
+      <div className="dk-reads">
+        <Weather />
+        <Away area="nash" place="Nashville" zone="America/Chicago" now={now} />
+        <Away area="boise" place="Boise" zone="America/Boise" now={now} />
       </div>
-    </>
+      <DeckClock />
+      <div className="dk-reads">
+        <RateReading area="tenyr" label="10-yr" what="10-year Treasury yield" rate={tenYear} />
+        <RateReading area="sofr" label="SOFR" what="SOFR" rate={sofr} />
+        <CensusReading days={census} />
+      </div>
+    </div>
   );
-}
+});
+
+export const DeckDate = memo(function DeckDate() {
+  const now = useNow();
+  return (
+    <time className="dk-date" dateTime={localIso(now)}>
+      <span className="day">{now.toLocaleDateString("en-US", { weekday: "long" })}</span>
+      <span className="rest">{now.toLocaleDateString("en-US", { month: "long", day: "numeric" })}, Week {isoWeek(now)}, Q{Math.floor(now.getMonth() / 3) + 1}</span>
+    </time>
+  );
+});

@@ -1,0 +1,104 @@
+/* The dock at the left of the deck, and the tray it opens (app/_board/dock.tsx).
+   Tokens only. The dock is as wide as the column under it. Its keys are cells as
+   tall as the deck, ruled apart, each an icon over its word. */
+
+.dock { --tools: 6rem; position: relative; display: grid; grid-template-columns: var(--tools); min-width: 0; border-right: 1px solid var(--rim-section); }
+.dock[data-app] { grid-template-columns: var(--tools) repeat(4, minmax(0, 1fr)); }
+.dock-key { display: grid; grid-template-rows: 34px 18px; align-content: center; justify-items: center; align-items: center; gap: 7px; min-width: 0; min-height: calc(var(--deck-h) - 1px); padding: var(--space-3xs) 0 0; border: 0; background: none; color: var(--color-ink-2); font: 400 1rem/18px var(--font-body); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
+.dock-key + .dock-key { border-left: 1px solid var(--glass-rim); }
+.dock-key svg { color: var(--color-ink); }
+.dock-key .n { color: var(--color-muted); }
+.dock-key:hover { background: var(--color-wash-2); color: var(--color-ink); }
+.dock-key:active, .dock-key[data-on] { background: var(--color-wash-3); color: var(--color-ink); }
+.dock-key:focus-visible { outline-offset: -3px; }
+.dock-key[aria-busy="true"] { cursor: progress; }
+.mark { flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: square; }
+
+/* Tools comes first: a filled key among the plain ones */
+.dock-tools { font-weight: 500; color: var(--color-ink); background: color-mix(in oklab, var(--color-ink) 9%, transparent); box-shadow: inset 0 1px 0 var(--glass-hi); }
+.dock-tools svg { fill: currentColor; }
+.dock-tools:hover { background: color-mix(in oklab, var(--color-ink) 15%, transparent); }
+
+/* the key whose tray is open is pressed in, like the view keys under it */
+.dock-key[aria-expanded="true"] { background: var(--color-ink); color: var(--color-paper); box-shadow: none; }
+.dock-key[aria-expanded="true"] svg { color: var(--color-paper); }
+.dock-key[aria-expanded="true"] .n { color: color-mix(in oklab, var(--color-paper) 70%, var(--color-ink)); }
+
+/* something was just copied */
+.dock-key[data-fresh]:not([aria-expanded="true"]) svg { color: var(--color-glow); }
+
+/* something went wrong, with no tray open to say so in */
+.dock-note { position: absolute; top: calc(100% + 1px); left: 0; right: 0; z-index: var(--z-dropdown); display: flex; align-items: center; min-height: calc(var(--bar-h) + 1px); margin: 0; max-width: none; padding: var(--space-xs) var(--pad); border-bottom: 1px solid var(--color-error-rule); background-color: var(--glass-3); -webkit-backdrop-filter: var(--frost); backdrop-filter: var(--frost); color: var(--color-ink); font-size: var(--text-md); line-height: 1.4; pointer-events: none; }
+
+/* ---- The tray ---------------------------------------------------------------
+   Straight down from the dock, over the board. It covers what is under it: the
+   words in it have to read. */
+.tray { position: fixed; z-index: var(--z-dropdown); display: flex; flex-direction: column; overflow: hidden; border: solid var(--rim-section); border-width: 0 1px 1px 0; background-color: var(--glass-3); -webkit-backdrop-filter: var(--frost); backdrop-filter: var(--frost); box-shadow: 0 24px 60px color-mix(in oklab, var(--color-shadow) 50%, transparent); color: var(--color-ink); font-family: var(--font-body); font-size: var(--text-md); animation: tray-drop 160ms var(--ease-out); }
+@keyframes tray-drop { from { opacity: 0; transform: translateY(-8px); } }
+.tray:focus-visible { outline-offset: -2px; }
+.tray .pane-head { min-height: 46px; padding: 0 var(--space-3xs) 0 var(--pad); }
+.tray button:focus-visible, .tray [data-row]:focus-visible { outline-offset: -3px; }
+.tray ul { margin: 0; padding: 0; list-style: none; }
+.dock-word { padding: 6px 14px; border: 0; background: none; color: var(--color-soft); font: 400 1rem/1.3 var(--font-body); white-space: nowrap; cursor: pointer; transition: color var(--dur-micro) var(--ease-out); }
+.dock-word:hover { color: var(--color-ink); text-decoration: underline; text-underline-offset: 0.22em; }
+.dock-word:active { color: var(--color-soft); }
+.dock-err { flex: none; margin: 0; max-width: none; padding: var(--space-sm) var(--pad); border-top: 1px solid var(--color-error-rule); line-height: 1.4; }
+.dock-empty { margin: 0; max-width: none; min-height: 58px; padding: var(--pad); line-height: 26px; color: var(--color-soft); }
+
+/* Tools: the sounds side by side, one down at a time, the volume of that one,
+   then the two switches */
+.dock-bank { display: grid; grid-template-columns: repeat(3, 1fr); flex: none; }
+.dock-bank button { height: 56px; padding: 0; border: 0; background: none; color: var(--color-ink-2); font: 500 1.125rem/1 var(--font-body); cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
+.dock-bank button + button { border-left: 1px solid var(--glass-rim); }
+.dock-bank button:hover { background: var(--color-wash-2); color: var(--color-ink); }
+.dock-bank button:active { background: var(--color-wash-3); }
+.dock-bank [aria-pressed="true"] { background: var(--color-ink); color: var(--color-paper); }
+.dock-bank [aria-pressed="true"]:hover { background: var(--color-ink-2); color: var(--color-paper); }
+.dock-vol { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 18px; flex: none; height: 52px; padding: 0 18px 0 var(--pad); border-top: 1px solid var(--glass-rim); color: var(--color-soft); }
+.dock-last { display: grid; grid-template-columns: 1fr 1fr; flex: none; }
+.dock-vol + .dock-last { border-top: 1px solid var(--glass-rim); }
+.dock-last button { height: 48px; padding: 0 var(--pad); border: 0; background: none; color: var(--color-ink-2); font: 400 var(--text-md)/1 var(--font-body); text-align: left; white-space: nowrap; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
+.dock-last button + button { border-left: 1px solid var(--glass-rim); }
+.dock-last button:hover { background: var(--color-wash-2); color: var(--color-ink); }
+.dock-last button:active { background: var(--color-wash-3); }
+.dock-last span { color: var(--color-muted); }
+
+/* Copied and Shelf: a line for each thing, its age or its size at the end. With
+   the pointer or the keyboard on the row, its keys take that place. */
+.dock-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.dock-row { position: relative; display: flex; height: 44px; }
+.dock-row .main { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; padding: 0 var(--pad); border: 0; background: none; color: var(--color-ink); font: 400 var(--text-md)/1.3 var(--font-body); text-align: left; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out); }
+.dock-row:hover .main { background: var(--color-wash-2); }
+.dock-row .main:active { background: var(--color-wash-3); }
+.dock-row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-row .m { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; font-size: var(--text-sm); color: var(--color-muted); }
+.dock-row img { flex: none; width: auto; max-width: 9rem; height: 32px; object-fit: cover; }
+.dock-row .m img { width: 28px; height: 28px; margin-right: var(--space-2xs); }
+.dock-row .acts { position: absolute; top: 0; right: 9px; bottom: 0; display: flex; align-items: center; gap: var(--space-2xs); opacity: 0; }
+.dock-row .acts [aria-pressed="true"] { color: var(--color-ink); }
+.dock-row[data-copied] .m { color: var(--color-ink); }
+.dock-row:not([data-copied]):is(:hover, :has(:focus-visible)) .acts { opacity: 1; }
+.dock-row:not([data-copied]):is(:hover, :has(:focus-visible)) .main { padding-right: 88px; }
+.dock-row:not([data-copied]):is(:hover, :has(:focus-visible)) .m { display: none; }
+.dock-row[data-copied] .acts { visibility: hidden; }
+@media (hover: none) { .dock-row .main { padding-right: 88px; } .dock-row .acts { opacity: 1; } .dock-row .m { display: none; } }
+.dock-file .main { cursor: grab; user-select: none; touch-action: none; }
+.dock-file .main:active { cursor: grabbing; }
+.dock-zone { display: grid; place-items: center; height: 72px; margin: var(--space-xs) var(--pad) var(--pad); max-width: none; border: 1px dashed var(--glass-hi); color: var(--color-soft); }
+.dock-sub { display: flex; align-items: center; justify-content: space-between; min-height: 42px; padding: 0 var(--space-3xs) 0 var(--pad); border-top: 1px solid var(--glass-rim); }
+.dock-sub h3 { margin: 0; max-width: none; font: 400 1rem/1.3 var(--font-body); color: var(--color-soft); }
+.dock-sub + ul { padding-bottom: var(--space-xs); }
+
+/* a file on its way in: the whole tray is the place to let it go */
+.dock-target { display: grid; place-items: center; height: 300px; margin: var(--pad); max-width: none; border: 2px dashed var(--color-accent); font-size: var(--text-xl); line-height: 2rem; text-align: center; }
+
+/* With less room the words are a step smaller and Tools gives some up. Where the
+   deck wraps, the dock keeps its own width. */
+@media (max-width: 88rem) { .dock { --tools: 5rem; } .dock-key { font-size: var(--text-sm); } }
+@media (max-width: 75rem) { .dock[data-app] { grid-template-columns: var(--tools) repeat(4, 5rem); } }
+@media (max-width: 40rem) { .dock[data-app] { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .tray { animation: none; }
+  .dock-key, .dock-word, .dock-bank button, .dock-last button, .dock-row .main { transition: none; }
+}

@@ -218,7 +218,7 @@ export function MailPane({ open, onToggle, state, emails, onArchive, onMakeTask 
       {Array.from({ length: 6 }, (_, i) => <div key={i} className="mail-row skeleton" aria-hidden />)}
     </div>
   ) : state === "down" ? (
-    <div className="pane-body"><p className="pane-empty">Gmail did not answer. Refresh to try again.</p></div>
+    <div className="pane-body"><p className="pane-empty">Gmail did not answer. It is tried again every few minutes.</p></div>
   ) : state === "out" ? (
     <ConnectButton href="/api/gmail/login" label="Connect Gmail" what="Not connected. The work inbox shows here." />
   ) : emails.length === 0 ? (

@@ -1,5 +1,5 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: Rim (deal 2/3, seed personal-control-room-one-0aa1·7148b08f·2026-12-18·r0) · redesign: full
- * nav: a deck, the date at its left, the clock in the middle, the quiet keys at its right, then one strip with the views as keys beside the player · signature: the map as the one open box on the board, goals as rings and projects as small nodes, with every box able to open and fill the board · states: loading, empty, disconnected, full
+ * nav: a deck, the tools docked at its left, the clock in the middle between the readings, the date at its right, then one strip with the views as keys beside the player · signature: the map as the one open box on the board, goals as rings and projects as small nodes, with every box able to open and fill the board · states: loading, empty, disconnected, full
  * axes: dark/didone-with-geometric/warm · posture: committed · rim: night, with station and a derived daylight set on the theme button · faces: Bodoni Moda figures, Lexend Giga capitals for titles, Jost for reading, picked by the owner from a specimen · material: one slab ruled into square boxes, smoked in a browser and frosted by the window in the desktop app, at the owner's word · analog: the views as hardware keys with the one showing pressed in, the track as a dial with a needle at now, levels drawn as ticks, all of it still · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S5 R4 V3 · weakest: V, the owner asked for the plainest build first, so nothing here moves and nothing decorates */
 /* Hallmark · answered F4 · the pressed view key is a state, not an action, and the deck's two keys are outlined, so each window keeps one filled action */
@@ -20,6 +20,8 @@
   --font-title: var(--font-outlier);
   --tracking-title: 0.07em;
   --color-rule-3: oklch(38% 0.010 78);
+  /* between ink-2 and muted: labels that are read, not glanced at */
+  --color-soft: color-mix(in oklab, var(--color-ink-2) 45%, var(--color-muted));
   --color-wash: color-mix(in oklab, var(--color-ink) 4%, transparent);
   --color-wash-2: color-mix(in oklab, var(--color-ink) 7%, transparent);
   --color-wash-3: color-mix(in oklab, var(--color-ink) 12%, transparent);
@@ -38,9 +40,13 @@
      hairlines in three strengths that say what holds what. --rim-section goes
      around a section, --glass-rim rules its parts (its head and foot, its
      columns, its keys), and --rim-item outlines each thing inside it.
-     --fill-item is the breath of light in a head and in an item's box. */
+     --fill-item is the breath of light in a head and in an item's box.
+     --glass-3 is for what drops from the deck over the board, on top of words,
+     and is always frosted, so none of them show through it. (The desktop app
+     has solid ones instead: see its block below.) */
   --glass-1: color-mix(in oklab, var(--color-paper-2) 55%, transparent);
   --glass-2: color-mix(in oklab, var(--color-paper-2) 70%, transparent);
+  --glass-3: color-mix(in oklab, color-mix(in oklab, var(--color-ink) 5%, var(--color-paper-2)) 88%, transparent);
   --rim-section: color-mix(in oklab, var(--color-ink) 19%, transparent);
   --glass-rim: color-mix(in oklab, var(--color-ink) 11%, transparent);
   --rim-item: color-mix(in oklab, var(--color-ink) 8%, transparent);
@@ -82,6 +88,10 @@
    the tint each box adds on top of it. Lower is clearer. */
 :root[data-shell="desktop"] { --shell-slab: 36%; --shell-box: 28%; --glass-1: color-mix(in oklab, var(--color-paper-2) var(--shell-box), transparent); }
 :root[data-shell="desktop"], :root[data-shell="desktop"] body { background: transparent; }
+/* What opens over words is solid here. The browser lays a frosted copy of what
+   is behind on top of the sharp one, and in a see-through window that copy is
+   see-through too, so the words would still read through it. */
+:root[data-shell="desktop"] { --glass-2: var(--color-paper-2); --glass-3: color-mix(in oklab, var(--color-ink) 5%, var(--color-paper-2)); --frost: none; }
 
 /* base.css is imported plain: this build has no postcss-import, and Next drops
    an import that carries layer(). Preflight follows it, so the few element
@@ -118,22 +128,6 @@ kbd { font-family: var(--font-body); font-size: var(--text-sm); padding: 0 var(-
 .btn:active:not(:disabled) { background: var(--color-wash-3); }
 /* a key that latches (Clicks, Focus) stays pressed in while it is on */
 .btn[aria-pressed="true"] { background: var(--color-wash-3); border-color: var(--glass-hi); color: var(--color-ink); }
-/* the background sounds: keys joined side by side like a radio's, where one
-   going down lets the last one up. The key that is down lies over its
-   neighbour's edge, so its lighter border shows whole. */
-.bank { display: flex; flex-shrink: 0; }
-.bank .btn + .btn { margin-left: -1px; }
-.bank .btn::before { inset: -5px 0; }
-.bank .btn:hover, .bank .btn[aria-pressed="true"] { z-index: 1; }
-.bank .btn:focus-visible { z-index: 2; }
-/* their last cell: the volume of the one that is on. Short, and without its
-   mark, until the deck has the room. */
-.bank .level { width: 5rem; margin-left: -1px; padding: 0 var(--space-xs); border: 1px solid var(--glass-rim); }
-.bank .level label { display: none; }
-@media (min-width: 100rem) {
-  .bank .level { width: 10rem; }
-  .bank .level label { display: flex; }
-}
 .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .btn[aria-busy="true"] { cursor: progress; }
 .btn--primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); }
@@ -162,34 +156,24 @@ textarea.field { padding: var(--space-xs); line-height: 1.45; }
 button.link { padding: 0; border: 0; background: none; font: inherit; text-align: left; }
 
 /* The console: one slab, ruled into boxes. Every box but the map lays a smoked
-   fill over the ground. The bar and the boxes under it take their widths from
-   the same measures, so a line in the one runs straight on down the other:
-   --side is Blake and the queue, --mail the mail, --cell the box around the
-   titles of Today and the map. */
-.cc { --bar-h: 4rem; --level: 11rem; --tab: min(100vw / 14, 12rem); --side: max(clamp(20rem, 28vw, 26rem), var(--tab) * 3); --mail: calc(var(--bar-h) * 3 + var(--level)); --cell: max(var(--tab) * 2, var(--pad) + 10.75rem); display: flex; flex-direction: column; height: 100dvh; overflow: hidden; color: var(--color-ink); background-color: var(--color-paper); }
+   fill over the ground. It is three columns from top to bottom, and the deck,
+   the bar and the board all take them from the same measures, so a line in the
+   one runs straight on down the others: --side is the tools, Today and the
+   queue, --mail the date, the player's keys and what comes in. */
+.cc { --bar-h: 4rem; --level: 11rem; --tab: min(100vw / 14, 12rem); --side: max(clamp(20rem, 28vw, 26rem), var(--tab) * 3); --mail: calc(var(--bar-h) * 3 + var(--level)); display: flex; flex-direction: column; height: 100dvh; overflow: hidden; color: var(--color-ink); background-color: var(--color-paper); }
 :root[data-shell="desktop"] .cc { background-color: color-mix(in oklab, var(--color-paper) var(--shell-slab), transparent); }
 .cc > * { flex-shrink: 0; }
 .cc-deck, .cc-bar, .cc-foot, .pane { background-color: var(--glass-1); }
 
-/* The deck: the date, the clock and the quiet keys. */
-.cc-deck { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-lg); min-height: var(--deck-h); padding: var(--space-xs) var(--pad); border-bottom: 1px solid var(--rim-section); }
-.cc-date { font-size: var(--text-lg); color: var(--color-ink-2); white-space: nowrap; }
-/* The time itself is in the middle of the window, in figures of one width, so
-   it holds still from minute to minute. AM or PM hangs off its right side and
-   takes no part in the centring. The face is drawn for a smaller size than it
-   is shown at: its hairlines are thicker there, and hold over a bright window. */
-.cc-clock { display: flex; align-items: baseline; justify-self: center; white-space: nowrap; }
-.cc-clock time { font-family: var(--font-display); font-size: 4.75rem; font-weight: 400; line-height: 0.9; font-variant-numeric: lining-nums tabular-nums; font-variation-settings: "opsz" 20; color: var(--color-ink); }
-.cc-clock .c { position: relative; top: -0.1em; margin: 0 0.05em; color: var(--color-muted); }
-.cc-clock .zone { width: 0; margin: 0 calc(-1 * var(--space-sm)) 0 var(--space-sm); font-size: var(--text-sm); color: var(--color-muted); }
-.cc-acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-xs); min-width: 0; }
+/* The deck: the dock, the clock between its readings, and the date. What is in it
+   is in deck.css and dock.css. */
+.cc-deck { min-height: var(--deck-h); border-bottom: 1px solid var(--rim-section); }
 
 /* The desktop app's own title bar. Once the window has dropped the system one
    (data-titlebar="own", set by the boot script in layout.tsx), the deck runs
    to the top edge and the three window keys sit flush in the top right
-   corner, the size and place of the system's. The deck's own keys sit below
-   them. On a narrow window the clock steps left. */
-:root[data-titlebar="own"] { --winkeys-w: 138px; --winkeys-h: 32px; }
+   corner, the size and place of the system's, over the end of the date's box. */
+:root[data-titlebar="own"] { --winkeys-h: 32px; }
 .winkeys { position: fixed; top: 0; right: 0; z-index: 9900; display: flex; height: var(--winkeys-h); }
 .winkeys button { display: grid; place-items: center; width: 46px; height: 100%; padding: 0; border: 0; background: transparent; color: var(--color-ink-2); font: 400 10px/1 "Segoe Fluent Icons", "Segoe MDL2 Assets"; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
 .winkeys button:hover { background: var(--color-wash-3); color: var(--color-ink); }
@@ -197,12 +181,6 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .winkeys .close:hover { background: #c42b1c; color: #fff; }
 .winkeys .close:active { background: color-mix(in oklab, #c42b1c 82%, transparent); color: #fff; }
 .winkeys button:focus-visible { outline: 1px solid var(--color-ink); outline-offset: -4px; }
-@media (width > 75rem) and (height > 40rem) {
-  :root[data-titlebar="own"] .cc-acts { align-self: end; }
-}
-@media (max-width: 75rem), (max-height: 40rem) {
-  :root[data-titlebar="own"] .cc-deck { padding-right: calc(var(--pad) + var(--winkeys-w)); }
-}
 
 /* The strip under the deck: a key for each page, the one showing pressed in.
    Board is home, so it is the widest and set larger: it and Queue end where the
@@ -273,28 +251,26 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .fader--line::-moz-range-thumb { background: var(--color-accent); }
 .fader--line:disabled { cursor: default; }
 
-/* The board. Down the left, the Bucket and the queue share the column by what is
-   in them: the Bucket is only as tall as it needs, the queue takes the rest, and when
-   both are full they get half each. Today runs across the top beside them, only
-   as tall as it needs. The map starts under it and goes all the way down. So does
-   the column beside it, as wide as the player's keys above: the calendar, as tall
-   as what is coming up, then the mail. Any box opens to fill the board; the rest
-   step aside until it is put back. */
-.cc-main { flex: 1 1 0; display: grid; min-height: 0; grid-template-columns: var(--side) minmax(0, 1fr) var(--mail); grid-template-rows: max-content fit-content(50%) minmax(10rem, 1fr); }
-.cc-side { grid-column: 1; grid-row: 1 / -1; display: grid; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: fit-content(100%) auto; border-right: 1px solid var(--rim-section); }
+/* The board. Down the left, what there is to do: Today, only as tall as it
+   needs, and the queue it is filled from. Down the right, as wide as the
+   player's keys above, what comes in: the calendar and the bucket, each as tall
+   as what is in it, then the mail. The map has the middle, from top to bottom.
+   Any box opens to fill the board; the rest step aside until it is put back. */
+.cc-main { flex: 1 1 0; display: grid; min-height: 0; grid-template-columns: var(--side) minmax(0, 1fr) var(--mail); grid-template-rows: fit-content(38%) fit-content(38%) minmax(10rem, 1fr); }
+.cc-side { grid-column: 1; grid-row: 1 / -1; display: grid; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: fit-content(68%) minmax(9rem, 1fr); border-right: 1px solid var(--rim-section); }
 .cc-side > [data-pane="queue"] { border-top: 1px solid var(--rim-section); }
-.cc-main > .cc-today { grid-column: 2 / -1; grid-row: 1; border-bottom: 1px solid var(--rim-section); }
-.cc-main > [data-pane="map"] { grid-column: 2; grid-row: 2 / 4; }
-.cc-main > [data-pane="calendar"] { grid-column: 3; grid-row: 2; border-left: 1px solid var(--rim-section); }
-.cc-main > [data-pane="mail"] { grid-column: 3; grid-row: 3; border-left: 1px solid var(--rim-section); border-top: 1px solid var(--rim-section); }
+.cc-main > [data-pane="map"] { grid-column: 2; grid-row: 1 / -1; }
+.cc-main > :is([data-pane="calendar"], [data-pane="blake"], [data-pane="mail"]) { grid-column: 3; border-left: 1px solid var(--rim-section); }
+.cc-main > [data-pane="calendar"] { grid-row: 1; }
+.cc-main > [data-pane="blake"] { grid-row: 2; border-top: 1px solid var(--rim-section); }
+.cc-main > [data-pane="mail"] { grid-row: 3; border-top: 1px solid var(--rim-section); }
 .cc[data-open] .cc-side { display: contents; }
 .cc[data-open] .cc-main { grid-template-rows: minmax(0, 1fr); }
 .cc[data-open] .cc-main > :not(.cc-side, .is-open), .cc[data-open] .cc-side > :not(.is-open) { display: none; }
 .cc[data-open] .cc-main > .is-open, .cc[data-open] .cc-side > .is-open { grid-column: 1 / -1; grid-row: 1 / -1; border: 0; }
-/* Today stays up over the open queue, so a row can still be dragged into it */
-.cc[data-open="queue"] .cc-main { grid-template-rows: auto minmax(0, 1fr); }
-.cc[data-open="queue"] .cc-main > .cc-today { --pad: var(--space-lg); --cell: calc(var(--side) - var(--tab)); display: flex; grid-column: 1 / -1; grid-row: 1; border-top: 0; }
-.cc[data-open="queue"] .cc-side > .is-open { grid-row: 2; }
+/* Today stays up beside the open queue, so a row can still be dragged into it */
+.cc[data-open="queue"] .cc-side > .cc-today { display: flex; grid-column: 1; grid-row: 1; border-right: 1px solid var(--rim-section); }
+.cc[data-open="queue"] .cc-side > .is-open { grid-column: 2 / -1; }
 
 .pane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
 /* Its head is ruled off and a shade lighter. What it holds sits in boxes,
@@ -325,8 +301,8 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .task-row.skeleton { height: 2.5rem; }
 /* What can be dragged into a new order answers for half the gap on each side
    of it, so a drop between two boxes still lands. */
-.task-row::after, .today-card::after { content: ""; position: absolute; z-index: -1; inset: calc(var(--stack) / -2 - 1px) 0; }
-.task-row:hover, .today-card:hover, .mail-row:hover, .cal-row:hover, .cal-item:hover, .list-row:hover, .index-goal:hover { border-color: var(--glass-rim); }
+.task-row::after { content: ""; position: absolute; z-index: -1; inset: calc(var(--stack) / -2 - 1px) 0; }
+.task-row:hover, .mail-row:hover, .cal-row:hover, .cal-item:hover, .list-row:hover, .index-goal:hover { border-color: var(--glass-rim); }
 .task-row.is-dragging { opacity: 0.4; }
 .task-row.is-over { background: var(--color-accent-wash); box-shadow: inset 2px 0 0 var(--color-accent); }
 .task-row[data-over="top"] { box-shadow: inset 0 2px 0 var(--color-accent); }
@@ -340,70 +316,14 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .task-title:hover { background: var(--color-wash-2); }
 .note-mark { display: inline-block; width: 6px; height: 6px; margin-right: var(--space-2xs); vertical-align: middle; background: var(--color-accent-2); }
 
-/* Today: its rows are the queue's, with the numbers in the same column. The
-   first one is what is next; the queue's own first only takes the accent when
-   Today is empty. */
-.today-card { position: relative; isolation: isolate; display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; align-items: start; min-height: 2.5rem; border: 1px solid var(--rim-item); background-color: var(--fill-item); cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out); }
-.today-card:hover { background-color: var(--color-wash-2); }
-.today-card.is-dragging { opacity: 0.4; }
-.today-card[data-over="top"] { box-shadow: inset 0 2px 0 var(--color-accent); }
-.today-card[data-over="bottom"] { box-shadow: inset 0 -2px 0 var(--color-accent); }
-.today-card[data-over="left"] { box-shadow: inset 2px 0 0 var(--color-accent); }
-.today-card[data-over="right"] { box-shadow: inset -2px 0 0 var(--color-accent); }
-.today-card .n { align-self: stretch; padding-top: calc(var(--space-2xs) + 0.3rem); border-right: 1px solid var(--rim-item); text-align: center; font-family: var(--font-display); font-size: var(--text-md); line-height: 1.35; font-variant-numeric: lining-nums; color: var(--color-muted); }
-.today-card.is-next .n { color: var(--color-accent); }
-.today-card .n svg { vertical-align: -0.05em; }
-.today-card.is-done .n { color: var(--color-muted); }
-.today-card .t .note-mark { margin: 0 0 0 0.45em; vertical-align: 0.12em; }
+/* The queue's own first number only takes the accent when nothing is left in Today. */
 .cc-main:has(.today-card) [data-pane="queue"] .task-row:first-of-type::before { color: var(--color-muted); }
-.today-card .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: calc(var(--space-2xs) * 2) var(--space-xs) calc(var(--space-2xs) * 2) calc(var(--space-xs) + var(--space-2xs)); font-size: var(--text-md); line-height: 1.35; color: var(--color-ink); overflow-wrap: anywhere; }
-.today-card > button { margin: var(--space-2xs) var(--space-2xs) 0 0; }
-.today-card.is-done .t { color: var(--color-muted); }
-/* the head: what is left, in a figure, and the clear for what is done */
-.today-count { display: inline-flex; align-items: baseline; gap: 0.35em; white-space: nowrap; }
-.today-count .fig { margin-right: 0; }
-.today-count .unit { font-size: var(--text-sm); color: var(--color-muted); }
-.today-count .over { margin-left: 0.4em; font-family: var(--font-display); font-size: var(--text-sm); font-variant-numeric: lining-nums; color: var(--color-muted-2); }
-.today-clear { padding: 0 var(--space-xs); font-size: var(--text-sm); white-space: nowrap; }
-/* On a wide board it is a strip: the title, then the items three across, and a
-   second row from the fourth on, so a long title has room. The cells are ruled
-   apart like the tabs above them; the outer lines run off the edge of the strip.
-   One row of single lines, or nothing yet, ends level with Blake's head. The
-   title has a cell two tabs wide, and so has the map's title under it, so one
-   line comes down past both from between the tabs. */
-@media (width > 75rem) and (height > 40rem) {
-  .cc-main > .cc-today { --row: calc(var(--pane-head-h) - 1px); flex-direction: row; }
-  .cc-today > .pane-head { flex: 0 0 var(--cell); align-items: flex-start; min-height: var(--row); border-right: 1px solid var(--glass-rim); border-bottom: 0; }
-  .cc-today > .pane-head > * { display: flex; align-items: center; min-height: var(--row); }
-  /* the title and what is left share the first line; the clear, when there
-     is something to clear, takes a short second line under the title */
-  .cc-today > .today-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--row) auto; align-content: start; gap: 0 var(--space-sm); }
-  .cc-today > .today-head > .side { display: contents; }
-  .cc-today > .today-head .today-count { grid-row: 1; grid-column: 2; align-self: center; }
-  .cc-today > .today-head .today-clear { grid-row: 2; grid-column: 1 / -1; justify-self: start; min-height: 1.5rem; margin: calc(var(--space-2xs) * -1) 0 var(--space-2xs); }
-  .cc-today-drop { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 0; margin: 0 -1px -1px 0; padding: 0; overflow: hidden; }
-  .cc-today-drop > .pane-empty { grid-column: 1 / -1; line-height: var(--row); padding: 0 var(--pad); }
-  .cc-today-drop > .today-card { min-height: var(--pane-head-h); border-width: 0 1px 1px 0; }
-  .cc-today-drop > .today-card:not(:hover, .skeleton) { background-color: transparent; }
-  .cc-today-drop > .today-card:focus-visible { outline-offset: -3px; }
-  .today-card::after { inset: 0; }
-  .today-card .n { padding-top: calc((var(--row) - 1.35em) / 2 + 0.05rem); }
-  .today-card .t { margin-block: calc((var(--row) - 1.35em) / 2); }
-  .today-card > button { margin-top: calc((var(--row) - 30px) / 2); }
-  .cc:not([data-open]) .stage-head { gap: 0; padding: 0; }
-  .cc:not([data-open]) .stage-head h2 { display: flex; align-items: center; align-self: stretch; flex-shrink: 0; width: var(--cell); padding: 0 var(--pad); border-right: 1px solid var(--glass-rim); }
-  .cc:not([data-open]) .stage-head .count { padding: 0 var(--pad); }
-  /* with the room for it, the third item stands over the mail */
-  @media (min-width: 106rem) { .cc:not([data-open]) .cc-today-drop { grid-template-columns: repeat(2, minmax(0, 1fr)) var(--mail); } }
-}
 
 /* With a mouse a row's keys wait out of the way, so its text has the full
    width: they come up over the end of it with the pointer or the keyboard. One
    that is switched on keeps its place, and the other comes up beside it. */
 @media (hover: hover) {
-  .js .task-row > .row-action, .js .today-card > .row-action { position: absolute; top: var(--space-2xs); right: var(--space-2xs); margin: 0; background-color: var(--color-paper-2); box-shadow: -6px 0 8px var(--color-paper-2); }
-  @media (width > 75rem) and (height > 40rem) { .js .today-card > .row-action { top: calc((var(--row) - 30px) / 2); } }
-  .js .today-card.is-done > .row-action { border-color: var(--color-success-rule); color: var(--color-success); }
+  .js .task-row > .row-action { position: absolute; top: var(--space-2xs); right: var(--space-2xs); margin: 0; background-color: var(--color-paper-2); box-shadow: -6px 0 8px var(--color-paper-2); }
   .js .task-row > .row-action:nth-last-child(2), .js .task-row > .is-on ~ .row-action { right: calc(var(--space-2xs) * 2 + 30px); }
 }
 
@@ -417,7 +337,6 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .stage-card .flag .btn[aria-pressed="true"] svg, .star { color: var(--color-glow); }
 .star { flex-shrink: 0; display: inline-flex; }
 .task-row > .star { align-self: center; padding: 0 var(--space-2xs); }
-.today-card .star { margin-right: 0.35em; vertical-align: -0.1em; }
 .stage-head { position: absolute; inset: 0 0 auto; z-index: 1; display: flex; align-items: center; gap: var(--space-sm); height: var(--pane-head-h); padding: 0 var(--pad); border-bottom: 1px solid var(--glass-rim); background-color: var(--fill-item); }
 .stage-head .count { font-size: var(--text-sm); color: var(--color-muted); white-space: nowrap; }
 .stage-tools { position: absolute; top: 0; right: 0; z-index: 1; display: flex; align-items: center; gap: var(--space-2xs); height: var(--pane-head-h); padding: 0 var(--space-xs); }
@@ -604,8 +523,9 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
 .list-row[aria-current] { color: var(--color-ink); }
 
 /* What opens over the board: the same square box, denser, and frosted,
-   because here there is something behind it to frost. */
-[role="dialog"], .popover, .toast { background-color: var(--glass-2) !important; border: 1px solid var(--rim-section) !important; box-shadow: none !important; -webkit-backdrop-filter: var(--frost); backdrop-filter: var(--frost); animation: none !important; }
+   because here there is something behind it to frost. What drops from the deck
+   has a fill of its own (dock.css, deck.css). */
+[role="dialog"]:not(.tray, .dk-pop), .popover, .toast { background-color: var(--glass-2) !important; border: 1px solid var(--rim-section) !important; box-shadow: none !important; -webkit-backdrop-filter: var(--frost); backdrop-filter: var(--frost); animation: none !important; }
 [role="presentation"]:has(> [role="dialog"]), .scrim { animation: none !important; }
 /* A window over the board: the scrim, the box, and its head, body and foot.
    The box takes its fill, rim, frost and shadow from the dialog rule above. */
@@ -674,29 +594,22 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
 /* Narrow or short screens: the console becomes a page that scrolls. */
 @media (max-width: 75rem), (max-height: 40rem) {
   .cc { height: auto; min-height: 100dvh; overflow: visible; }
-  .cc-deck { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-xs); }
-  .cc-clock { justify-self: end; }
-  .cc-clock .zone { width: auto; margin-right: 0; }
-  .cc-clock time { font-size: 3.5rem; }
-  .cc-acts { grid-column: 1 / -1; flex-wrap: wrap; justify-content: flex-start; }
   .cc-bar { --tab: calc(100cqi / 7); flex-direction: column; }
   .cc-nav .home { width: calc(var(--tab) * 2); }
   .cc-nav { overflow-x: auto; scrollbar-width: none; border-right: 0; border-bottom: 1px solid var(--glass-rim); }
-  /* The same board in two columns: Blake, Today and the queue on the left, the
-     calendar and the mail beside them, the map under it all. It grows with its
+  /* The same board in two columns: Today and the queue on the left, the calendar,
+     the bucket and the mail beside them, the map under it all. It grows with its
      boxes, so the foot always comes after them. */
   .cc-main { flex: 1 0 auto; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .cc-side { display: contents; }
   .cc:not([data-open]) .cc-main { grid-template-rows: fit-content(20rem) auto 26rem 28rem; }
-  .cc-side > [data-pane="blake"] { grid-column: 1; grid-row: 1; }
-  .cc-main > .cc-today { grid-column: 1; grid-row: 2; max-height: 24rem; border-top: 1px solid var(--rim-section); border-bottom: 0; }
-  .cc-side > [data-pane="queue"] { grid-column: 1; grid-row: 3; }
+  .cc:not([data-open]) .cc-side { grid-row: 1 / 4; grid-template-rows: auto minmax(16rem, 1fr); border-right: 0; }
+  .cc-main > :is([data-pane="calendar"], [data-pane="blake"], [data-pane="mail"]) { grid-column: 2; }
+  .cc-side > [data-pane="queue"], .cc-main > [data-pane="mail"] { contain: size; }
   .cc-main > [data-pane="map"] { grid-column: 1 / -1; grid-row: 4; border-top: 1px solid var(--rim-section); }
-  .cc-main > [data-pane="calendar"] { grid-column: 2; grid-row: 1 / 3; contain: size; }
-  .cc-main > [data-pane="mail"] { grid-column: 2; grid-row: 3; contain: size; }
   .cal { grid-template-columns: minmax(0, 1fr) 19rem; }
   .cc[data-open="queue"] .cc-main { grid-template-rows: auto auto; }
-  .cc[data-open="queue"] .cc-side > .is-open { border-top: 1px solid var(--rim-section); }
+  .cc[data-open="queue"] .cc-side > .cc-today { grid-column: 1 / -1; border-right: 0; }
+  .cc[data-open="queue"] .cc-side > .is-open { grid-column: 1 / -1; grid-row: 2; border-top: 1px solid var(--rim-section); }
   .cc[data-open] .cc-main > .is-open, .cc[data-open] .cc-side > .is-open { contain: none; height: max(30rem, 78dvh); }
   /* the opened player: the cover leaves the side 24rem, and the playlists run
      under them both, in whatever height is left */
@@ -722,23 +635,18 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .player-side { border-left: 0; border-top: 1px solid var(--glass-rim); }
   .lists { height: auto; min-height: 0; max-height: 22rem; }
 }
-/* Wide enough for one row on the deck, but only just: with the sound keys there,
-   Refresh is down to its mark and the keys sit closer around their words. The
-   volume in the bar is shorter, and a new project is typed over the map's count. */
+/* Wide enough for the three columns, but only just: the volume in the bar is
+   shorter, and the right column with it, and a new project is typed over the
+   map's count. */
 @media (min-width: 75.01rem) and (max-width: 89.99rem) {
   .cc { --level: 8rem; }
   .stage-field:has(.stage-tools .field) .count { visibility: hidden; }
-  .bank ~ .btn .word { display: none; }
-  .bank .btn, .bank ~ .btn { padding: 0 var(--space-xs); }
-  .cc-clock time { font-size: 4rem; }
 }
 @media (max-width: 48rem) {
-  .cc-deck { grid-template-columns: minmax(0, 1fr); }
   /* the opened map, then its goals under it, as long as they run */
   .cc[data-open] .cc-main > .cc-stage.is-open { flex-direction: column; height: auto; }
   .cc-stage.is-open .stage-field { flex: none; height: 60dvh; }
   .stage-index { width: auto; border-left: 0; border-top: 1px solid var(--glass-rim); }
-  .cc-clock { justify-self: start; }
   .cc-nav button, .strip .name { padding-inline: var(--space-xs); font-size: var(--text-sm); }
   .cc-nav .home { font-size: var(--text-lg); }
   .strip .who { padding: 0 var(--space-xs); }
@@ -747,12 +655,15 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
   .strip > .level { display: none; }
   /* one column, each box its own height */
   .cc-main { grid-template-columns: minmax(0, 1fr); }
-  .cc:not([data-open]) .cc-main { grid-template-rows: fit-content(20rem) auto fit-content(20rem) 26rem 28rem 24rem; }
-  .cc-main > [data-pane] { grid-column: 1; border-left: 0; }
-  .cc-main > [data-pane="calendar"] { grid-row: 3; contain: none; border-top: 1px solid var(--rim-section); }
-  .cc-side > [data-pane="queue"] { grid-row: 4; }
+  .cc:not([data-open]) .cc-main { grid-template-rows: auto 26rem fit-content(20rem) auto 28rem 24rem; }
+  .cc:not([data-open]) .cc-side { display: contents; }
+  .cc-main > [data-pane]:nth-child(n), .cc-side > :is(.cc-today, [data-pane]) { grid-column: 1; border-left: 0; }
+  .cc-side > .cc-today { grid-row: 1; }
+  .cc-side > [data-pane="queue"] { grid-row: 2; }
+  .cc-main > [data-pane="calendar"] { grid-row: 3; border-top: 1px solid var(--rim-section); }
+  .cc-main > [data-pane="blake"] { grid-row: 4; }
   .cc-main > [data-pane="map"] { grid-row: 5; }
-  .cc-main > [data-pane="mail"] { grid-row: 6; border-top: 1px solid var(--rim-section); }
+  .cc-main > [data-pane="mail"] { grid-row: 6; }
   /* no room for names in a day this narrow: each event is a mark, and the day
      under the month says what it is */
   .cal-week { height: 4.25rem; grid-template-rows: 2.125rem repeat(var(--lines), 0.5rem) minmax(0, 1fr); }
@@ -785,9 +696,9 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
 }
 /* Where the system asks for less see-through, every box turns solid. */
 @media (prefers-reduced-transparency: reduce) {
-  :root { --glass-1: var(--color-paper-2); --glass-2: var(--color-paper-2); --frost: none; }
+  :root { --glass-1: var(--color-paper-2); --glass-2: var(--color-paper-2); --glass-3: var(--color-paper-2); --frost: none; }
   :root[data-shell="desktop"] { --shell-slab: 100%; --shell-box: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .btn, .icon-btn, .field, .today-card, .task-row, .task-title, .mail-row, .mail-open, .cal-row, .cal-open, .cal-day, .cal-item, .list-row, .index-goal, .cc-nav button, .strip .what, .strip .name, .strip .ctl button, .keys button, .index-row { transition: none; }
+  .btn, .icon-btn, .field, .task-row, .task-title, .mail-row, .mail-open, .cal-row, .cal-open, .cal-day, .cal-item, .list-row, .index-goal, .cc-nav button, .strip .what, .strip .name, .strip .ctl button, .keys button, .index-row { transition: none; }
 }

@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNow } from "./clock";
+import { useFileDrag } from "./filedrag";
 import { ExpandButton, Icon, writeBoardCache } from "./kit";
 import type { BucketFile, BucketItem } from "./kit";
 
@@ -178,6 +179,7 @@ export function useBucket({ open, cached, toast, pushUndo }: {
   itemsRef.current = items;
   const seenRef = useRef(seen);
   const standin = useRef(false);
+  const down = useRef(false); // the last read failed
   const recent = useRef<Recent>(new Map());
   const turn = useRef(0);
   const line = useRef<Promise<unknown>>(Promise.resolve()); // one add at a time
@@ -204,17 +206,20 @@ export function useBucket({ open, cached, toast, pushUndo }: {
       const next = settle((d.items as unknown[]).map(asItem).filter((i): i is BucketItem => !!i));
       setItems(next);
       setState("in");
+      down.current = false;
       writeBoardCache({ bucket: next });
       // the first look on this device: nothing starts out new
       if (seenRef.current.at === null) look(lookedAt(seenRef.current, next));
     } catch {
-      if (mine === turn.current) setState(s => (s === "loading" ? "down" : s)); // what is on screen stays
+      if (mine !== turn.current) return;
+      down.current = true;
+      setState(s => (s === "loading" ? "down" : s)); // what is on screen stays
     }
   }, [settle, look]);
 
   // Read on mount, then ask every 15 seconds, while the page shows, for the cheap
-  // fingerprint of the bucket, and read it again only when that moved. This is
-  // what brings Blake's adds in without a refresh.
+  // fingerprint of the bucket, and read it again only when that moved, or when
+  // the last read failed. This is what brings Blake's adds in by themselves.
   useEffect(() => {
     let stopped = false, last: string | null = null;
     const check = async () => {
@@ -223,7 +228,7 @@ export function useBucket({ open, cached, toast, pushUndo }: {
         const r = await fetch(`${API}/version`, { cache: "no-store" });
         if (!r.ok) return;
         const { v } = await r.json();
-        if (last !== null && v !== last) refresh();
+        if (down.current || (last !== null && v !== last)) refresh();
         last = v;
       } catch {}
     };
@@ -335,8 +340,8 @@ export function useBucket({ open, cached, toast, pushUndo }: {
   const fresh = useMemo(() => new Set(items.filter(i => isNew(i, seen)).map(i => i.id)), [items, seen]);
   const marked = useMemo(() => { const m = new Set(fresh); held.forEach(id => m.add(id)); return m; }, [fresh, held]);
 
-  return useMemo(() => ({ items, state, progress, marked, newCount: fresh.size, refresh, add, drop, remove, markOpened }),
-    [items, state, progress, marked, fresh, refresh, add, drop, remove, markOpened]);
+  return useMemo(() => ({ items, state, progress, marked, newCount: fresh.size, add, drop, remove, markOpened }),
+    [items, state, progress, marked, fresh, add, drop, remove, markOpened]);
 }
 export type Bucket = ReturnType<typeof useBucket>;
 
@@ -404,21 +409,24 @@ function Row({ item, open, now, fresh, onOpened, onRemove, onMore }: {
   );
 }
 
-// The bucket on the board, in the left column over the queue, as tall as what
-// is in it. Files or links dropped anywhere on it go in at once. Opened, it
-// fills the board and shows every note whole.
+// The bucket on the board, in the right column between the calendar and the
+// mail, as tall as what is in it. Files or links dropped anywhere on it go in at
+// once, and it marks itself out as soon as a file is dragged over the window.
+// Opened, it fills the board and shows every note whole.
 export const BucketPane = memo(function BucketPane({ open, onToggle, bucket, onOpenAdd }: {
   open: boolean; onToggle: () => void; bucket: Bucket; onOpenAdd: () => void;
 }) {
   const now = useNow().getTime();
   const [over, setOver] = useState(false);
+  const invited = useFileDrag() !== null;
   const { items, state, progress, marked, newCount, drop, remove, markOpened } = bucket;
-  const footText = progress ? adding(progress) : over ? "Drop to add" : "Drop files or links here";
+  const footText = progress ? adding(progress) : over || invited ? "Share with Blake" : "Drop files or links";
 
   return (
     <section
       className={(open ? "pane is-open" : "pane") + (over ? " is-over" : "")}
       data-pane="blake"
+      data-invite={invited || undefined}
       aria-label="Bucket"
       onDragOver={(e) => { if (!takes(e.dataTransfer)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; if (!over) setOver(true); }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
@@ -456,7 +464,7 @@ export const BucketPane = memo(function BucketPane({ open, onToggle, bucket, onO
               <div className="bk-item skeleton" aria-hidden />
             </>
           ) : (
-            <p className="pane-empty">{state === "down" ? "The bucket did not answer. Refresh to try again." : "Nothing in the bucket yet."}</p>
+            <p className="pane-empty">{state === "down" ? "The bucket did not answer. It is tried again in a moment." : "Nothing in the bucket yet."}</p>
           )}
         </div>
       )}
