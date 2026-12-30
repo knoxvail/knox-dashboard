@@ -525,10 +525,13 @@ export function MapStage({
           ring(C.muted, 1.2 / root2);
           dot(hot ? C.ink : C.ink2);
         } else {
-          const fills: Record<MapNode["kind"], string> = { root: C.ink, project: C.muted, action: n.done ? C.rule3 : C.ink2, item: n.done ? C.rule : C.muted2 };
+          const fills: Record<MapNode["kind"], string> = { root: C.ink, project: C.muted, action: C.today, item: n.done ? C.rule : C.muted2 };
           // the node under the pointer, and the chosen one, take the signal colour
-          dot(hot && !lamp?.on ? C.accent : fills[n.kind]);
+          if (n.kind === "action" && n.done) ctx.globalAlpha *= 0.4;
+          dot(hot && !lamp?.on && n.kind !== "action" ? C.accent : fills[n.kind]);
           if (n.kind === "root") ring(C.rule3, 1 / view.scale);
+          // what is on Today is teal, in a teal ring that stays when the dot is lit. Finished, it fades
+          if (n.kind === "action") { ctx.globalAlpha = alpha(n) * (n.done ? 0.3 : 0.75); ring(C.today, 1.2 / root2); }
         }
         if (b) {
           // lit: a filament is hotter in the middle than at its edge
@@ -851,7 +854,7 @@ export function MapStage({
           >
             <span className="t">{n.label}</span>
             {n.glow && <Star />}
-            {n.kind === "action" ? <span className="fig">Today</span> : folded && <span className="fig">{inner.length}</span>}
+            {n.kind === "action" ? <span className="fig is-today">Today</span> : folded && <span className="fig">{inner.length}</span>}
           </button>
         </div>
         {inner.length > 0 && !folded && <ul>{inner.map(branch)}</ul>}
@@ -972,7 +975,7 @@ export function MapStage({
           <aside className="stage-card" aria-label={selAction.title}>
             {close}
             <h3 className="name">{selAction.title}</h3>
-            <span className="meta">{selAction.done ? "On Today, done" : "On Today"}</span>
+            <span className="meta is-today">{selAction.done ? "On Today, done" : "On Today"}</span>
             {place}
             {flagKey}
             {selAction.notes?.trim() ? <p className="note">{selAction.notes}</p> : null}

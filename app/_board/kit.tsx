@@ -160,7 +160,7 @@ export function ConnectButton({ href, label, what }: { href: string; label: stri
 // Canvas drawing cannot read a CSS variable, so the map resolves the tokens it
 // draws with from the page. Cached per colourway, so a theme change costs one
 // lookup. The mail reader borrows the same values for the message's own frame.
-export type CanvasInk = { ink: string; ink2: string; muted: string; muted2: string; rule: string; rule3: string; accent: string; accent2: string; glow: string; hot: string; deep: string; body: string };
+export type CanvasInk = { ink: string; ink2: string; muted: string; muted2: string; rule: string; rule3: string; accent: string; accent2: string; glow: string; today: string; hot: string; deep: string; body: string };
 let inkCache: { key: string; ink: CanvasInk } | null = null;
 export function canvasInk(): CanvasInk {
   const root = document.documentElement;
@@ -170,7 +170,7 @@ export function canvasInk(): CanvasInk {
   const v = (name: string) => cs.getPropertyValue(name).trim();
   const ink: CanvasInk = {
     ink: v("--color-ink"), ink2: v("--color-ink-2"), muted: v("--color-muted"), muted2: v("--color-muted-2"),
-    rule: v("--color-rule"), rule3: v("--color-rule-3"), accent: v("--color-accent"), accent2: v("--color-accent-2"), glow: v("--color-glow"), hot: v("--color-glow-hot"), deep: v("--color-glow-deep"),
+    rule: v("--color-rule"), rule3: v("--color-rule-3"), accent: v("--color-accent"), accent2: v("--color-accent-2"), glow: v("--color-glow"), today: v("--color-today"), hot: v("--color-glow-hot"), deep: v("--color-glow-deep"),
     body: v("--font-body"),
   };
   inkCache = { key, ink };

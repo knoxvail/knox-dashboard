@@ -32,7 +32,7 @@
   --color-accent-2-wash: color-mix(in oklab, var(--color-accent-2) 16%, transparent);
   /* high priority: a lighter orange than the accent, in every colourway. A lit dot
      is hotter than this in the middle, and its light goes deeper as it fades */
-  --color-glow: oklch(83% 0.13 62); --color-glow-hot: oklch(96% 0.06 82); --color-glow-deep: oklch(66% 0.19 42);
+  --color-today: oklch(85% 0.14 178); --color-glow: oklch(83% 0.13 62); --color-glow-hot: oklch(96% 0.06 82); --color-glow-deep: oklch(66% 0.19 42);
   --color-success-wash: color-mix(in oklab, var(--color-success) 16%, transparent);
   --color-success-rule: color-mix(in oklab, var(--color-success) 45%, var(--color-paper));
   --color-error-rule: color-mix(in oklab, var(--color-error) 50%, var(--color-paper));
@@ -76,7 +76,7 @@
   --color-ink: oklch(20% 0.012 70); --color-ink-2: oklch(30% 0.012 70); --color-muted: oklch(44% 0.012 75); --color-muted-2: oklch(60% 0.012 75);
   --color-rule: oklch(82% 0.010 78); --color-rule-2: oklch(89% 0.009 78); --color-rule-3: oklch(68% 0.010 78);
   --color-accent: oklch(66% 0.18 45); --color-accent-ink: oklch(16% 0.03 45); --color-accent-2: oklch(50% 0.13 250); --color-focus: oklch(52% 0.19 42);
-  --color-error: oklch(50% 0.19 27); --color-success: oklch(46% 0.13 150); --color-glow: oklch(70% 0.18 55); --color-glow-hot: oklch(86% 0.14 75); --color-glow-deep: oklch(62% 0.20 40);
+  --color-error: oklch(50% 0.19 27); --color-success: oklch(46% 0.13 150); --color-today: oklch(50% 0.1 185); --color-glow: oklch(70% 0.18 55); --color-glow-hot: oklch(86% 0.14 75); --color-glow-deep: oklch(62% 0.20 40);
   --rim-section: color-mix(in oklab, var(--color-ink) 27%, transparent); --glass-rim: color-mix(in oklab, var(--color-ink) 16%, transparent); --rim-item: color-mix(in oklab, var(--color-ink) 12%, transparent);
   --color-shadow: color-mix(in oklab, var(--color-ink) 30%, transparent);
   --color-scrim: color-mix(in oklab, var(--color-ink) 22%, transparent);
@@ -383,6 +383,7 @@ button.fold:hover { background: var(--color-wash-2); color: var(--color-ink); }
 .index-row[aria-pressed="true"] { background: var(--color-wash-2); color: var(--color-ink); }
 .index-out { margin: 0; max-width: none; padding: var(--space-sm); border: 1px dashed var(--color-muted); color: var(--color-ink-2); font-size: var(--text-md); text-align: center; }
 .index-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); width: 100%; min-height: 36px; padding: var(--space-2xs) var(--space-xs); border: 0; background: none; color: var(--color-ink-2); font: 400 var(--text-md)/1.35 var(--font-body); text-align: left; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
+.index-row .is-today, .stage-card .meta.is-today { color: var(--color-today); }
 .index-row:hover { background: var(--color-wash-2); color: var(--color-ink); }
 
 /* Mail: sender and time on one line, the subject under it. Opened, the inbox
