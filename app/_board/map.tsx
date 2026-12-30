@@ -1,100 +1,71 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ExpandButton, Icon, Star, canvasInk, inkAlpha, noteUrl } from "./kit";
-import type { ActionItem, CanvasInk, Goal, Project } from "./kit";
+import { ExpandButton, Icon, Star, canvasInk, inkAlpha, holderOf, noteUrl } from "./kit";
+import type { ActionItem, CanvasInk, Project } from "./kit";
 
-// The map: what sits inside what. Goals and projects hang off the centre or off
-// each other, steps off their project. One rule moves everything: let a thing go
-// on another and it goes inside it, with all it holds; Detach takes it out again.
-// Where Knox hasn't said, the map guesses from shared words and dashes the line.
+// The map: what sits inside what, like folders. Everything is a thing, and a
+// thing goes inside any other. They hang off the centre or off what holds them,
+// and what has something inside it wears a ring. One rule moves everything: let a
+// thing go on another and it goes inside it, with all it holds; Detach takes it
+// out again. Nothing is placed by guessing.
 // Queue rows are dropped onto it, and its nodes are dragged back.
 
 // one thing on the map, for the board to act on. owner is the project a step is in
-export type MapRef = { kind: "goal" | "project" | "action" | "item"; id: string; owner?: string };
+export type MapRef = { kind: "project" | "action" | "item"; id: string; owner?: string };
 
 type MapNode = {
-  id: string; kind: "root" | "goal" | "project" | "action" | "item";
+  id: string; kind: "root" | "project" | "action" | "item";
   label: string; r: number; x: number; y: number; vx: number; vy: number;
   done?: boolean; parentId?: string; refId?: string; // refId = the row it stands for
-  guess?: boolean; // hung there by the words it shares, not by hand
+  full?: boolean;  // it has something inside it, so it gets a ring
   glow?: boolean;  // high priority, by his mark
 };
 const refOf = (n: MapNode): MapRef | null =>
   n.kind === "root" ? null : n.kind === "item" ? { kind: "item", id: n.id.slice(4), owner: n.refId } : { kind: n.kind, id: n.refId! };
-type MapEdge = { a: number; b: number; rest: number; guess: boolean };
+type MapEdge = { a: number; b: number; rest: number };
 type Graph = { nodes: MapNode[]; edges: MapEdge[] };
 
-const MAP_STOP = new Set(["the", "and", "for", "with", "site", "out", "get", "all", "new", "own"]);
-// the words worth matching on, a plural read as its singular
-const mapTokens = (s: string) =>
-  s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/)
-    .map(w => (w.length > 3 ? w.replace(/([^s])s$/, "$1") : w)).filter(w => w.length > 2 && !MAP_STOP.has(w));
-const plain = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
-
-function buildGraph(goals: Goal[], projects: Project[], actions: ActionItem[]): Graph {
+function buildGraph(projects: Project[], actions: ActionItem[]): Graph {
   const nodes: MapNode[] = [];
   const edges: MapEdge[] = [];
   const idx = new Map<string, number>();
   const add = (n: MapNode) => { idx.set(n.id, nodes.length); nodes.push(n); return nodes.length - 1; };
-  const link = (aId: string, bId: string, rest: number, guess = false) => {
+  const link = (aId: string, bId: string, rest: number) => {
     const a = idx.get(aId), b = idx.get(bId);
-    if (a !== undefined && b !== undefined) edges.push({ a, b, rest, guess });
+    if (a !== undefined && b !== undefined) edges.push({ a, b, rest });
   };
 
   add({ id: "root", kind: "root", label: "Knox", r: 11, x: 0, y: 0, vx: 0, vy: 0 });
-  const names = goals.map(g => new Set(mapTokens(g.title))), notes = goals.map(g => new Set(mapTokens(g.notes || "")));
-  // Where a thing hangs. His own word on it comes first. Failing that the map
-  // guesses: a word shared with a goal's name is enough, or two shared with the
-  // note on it, since one word in a long note is chance. The rest hang off the centre,
-  // and so does what was inside a project that has left the map.
-  const said = (under: string | undefined) => {
-    if (!under) return undefined;
-    if (plain(under) === "none") return "root";
-    const goal = goals.find(g => plain(g.title) === plain(under));
-    if (goal) return goal.id;
-    const id = / #(\S+)$/.exec(under)?.[1];
-    return id && (projects.some(p => p.id === id) ? `prj-${id}` : "root");
-  };
-  const home = (under: string | undefined, text: string): { id: string; guess: boolean } => {
-    const put = said(under);
-    if (put) return { id: put, guess: false };
-    const words = [...new Set(mapTokens(text))];
-    let best = "root", top = 1;
-    goals.forEach((g, i) => {
-      const score = words.reduce((sum, w) => sum + (names[i].has(w) ? 2 : notes[i].has(w) ? 1 : 0), 0);
-      if (score > top) { top = score; best = g.id; }
-    });
-    return { id: best, guess: true };
-  };
-  const at = new Map<string, { id: string; guess: boolean }>();
-  goals.forEach(g => at.set(g.id, { id: said(g.under) ?? "root", guess: false }));
-  projects.forEach(p => at.set(`prj-${p.id}`, home(p.under, p.title + " " + p.items.map(it => it.text).join(" "))));
+  // Where a thing hangs is his word alone. With none, or once what held it has
+  // left the map, it hangs off the centre.
+  const home = (under: string | undefined) => { const id = holderOf(under, projects); return id ? `prj-${id}` : "root"; };
+  const at = new Map<string, string>();
+  projects.forEach(p => at.set(`prj-${p.id}`, home(p.under)));
   // two things each inside the other (moved in two windows at once) would hang off nothing
   at.forEach((_, id) => {
     const seen = new Set<string>();
-    for (let x = id; x !== "root"; x = at.get(x)?.id ?? "root") {
-      if (seen.has(x)) { at.set(id, { id: "root", guess: false }); break; }
+    for (let x = id; x !== "root"; x = at.get(x) ?? "root") {
+      if (seen.has(x)) { at.set(id, "root"); break; }
       seen.add(x);
     }
   });
   const inside = new Map<string, number>();
-  at.forEach(({ id }) => inside.set(id, (inside.get(id) ?? 0) + 1));
-  const rings = goals.filter(g => at.get(g.id)!.id === "root").length;
+  const count = (id: string, n = 1) => inside.set(id, (inside.get(id) ?? 0) + n);
+  at.forEach(id => count(id)); actions.forEach(a => count(home(a.under)));
+  projects.forEach(p => count(`prj-${p.id}`, p.items.length));
+  // the ones that hold things start evenly round the centre, the rest further out
+  const rings = projects.filter(p => at.get(`prj-${p.id}`) === "root" && inside.get(`prj-${p.id}`)).length;
   let ringed = 0;
-  const addGoal = (g: Goal) => {
-    const parent = at.get(g.id)!.id, from = nodes[idx.get(parent)!], top = parent === "root";
-    const ang = ((top ? ringed++ : idx.size) / Math.max(rings, 1)) * Math.PI * 2 - Math.PI / 2, far = top ? 150 : 90;
-    add({ id: g.id, kind: "goal", label: g.title, r: top ? 8 : 7, x: from.x + Math.cos(ang) * far, y: from.y + Math.sin(ang) * far, vx: 0, vy: 0, parentId: parent, refId: g.id, glow: g.priority });
-    link(parent, g.id, top ? 160 : 110);
-  };
   const addProject = (p: Project, i: number) => {
-    const id = `prj-${p.id}`, { id: parent, guess } = at.get(id)!, from = nodes[idx.get(parent)!], px = from.x, py = from.y;
+    const id = `prj-${p.id}`, parent = at.get(id)!, { x: px, y: py } = nodes[idx.get(parent)!];
+    const holding = inside.get(id) ?? 0, top = parent === "root", full = holding > 0;
+    const ang = top && full ? (ringed++ / rings) * Math.PI * 2 - Math.PI / 2 : i * 2.1, far = top && full ? 150 : 80;
     add({
-      id, kind: "project", label: p.title, r: 5.5 + Math.min(p.items.length + (inside.get(id) ?? 0), 8) * 0.4,
-      x: px + Math.cos(i * 2.1) * 80, y: py + Math.sin(i * 2.1) * 80, vx: 0, vy: 0, parentId: parent, refId: p.id, guess, glow: p.priority,
+      id, kind: "project", label: p.title, r: 5.5 + Math.min(holding, 8) * 0.4, full,
+      x: px + Math.cos(ang) * far, y: py + Math.sin(ang) * far, vx: 0, vy: 0, parentId: parent, refId: p.id, glow: p.priority,
     });
-    link(parent, id, parent === "root" ? 200 : from.kind === "goal" ? 95 : 78, guess);
+    link(parent, id, top ? (full ? 165 : 200) : full ? 110 : 90);
     p.items.forEach((it, j) => {
       add({ id: `itm-${it.id}`, kind: "item", label: it.text || "Untitled", r: 2.6, done: it.checked, x: px + Math.cos(j) * 120, y: py + Math.sin(j) * 120, vx: 0, vy: 0, parentId: id, refId: p.id, glow: it.priority });
       link(id, `itm-${it.id}`, 42);
@@ -103,13 +74,12 @@ function buildGraph(goals: Goal[], projects: Project[], actions: ActionItem[]): 
   // from the centre outwards, so whatever holds a thing is there before it
   for (let left = at.size, was = -1; left && left !== was;) {
     was = left;
-    goals.forEach(g => { if (!idx.has(g.id) && idx.has(at.get(g.id)!.id)) { addGoal(g); left--; } });
-    projects.forEach((p, i) => { if (!idx.has(`prj-${p.id}`) && idx.has(at.get(`prj-${p.id}`)!.id)) { addProject(p, i); left--; } });
+    projects.forEach((p, i) => { if (!idx.has(`prj-${p.id}`) && idx.has(at.get(`prj-${p.id}`)!)) { addProject(p, i); left--; } });
   }
   actions.forEach((a, i) => {
-    const { id: parent, guess } = home(a.under, a.title);
+    const parent = home(a.under);
     add({ id: `act-${a.id}`, kind: "action", label: a.title, r: 4.5, done: a.done, x: Math.cos(i * 2.4) * 220, y: Math.sin(i * 2.4) * 220, vx: 0, vy: 0, parentId: parent, refId: a.id, glow: a.priority });
-    link(parent, `act-${a.id}`, parent === "root" ? 210 : 105, guess);
+    link(parent, `act-${a.id}`, parent === "root" ? 210 : 105);
   });
   nodes[0].glow = nodes.length > 1 && nodes.every((n, i) => !i || n.glow); // the centre glows when everything does
   return { nodes, edges };
@@ -122,10 +92,11 @@ const holds = ({ nodes, edges }: Graph, id: string) => {
   return set;
 };
 
-// How hard each kind of node pushes the others away. Goals push hardest, so
-// two goals never settle on top of each other; steps push least, so they stay
-// close to their project.
-const CHARGE: Record<MapNode["kind"], number> = { root: 2, goal: 2.4, project: 1.2, action: 1, item: 0.6 };
+// How hard each node pushes the others away. What holds things pushes hardest, so
+// two of them never settle on top of each other; steps push least, so they stay
+// close to what they are in.
+const CHARGE: Record<MapNode["kind"], number> = { root: 2, project: 1.2, action: 1, item: 0.6 };
+const charge = (n: MapNode) => (n.full ? 2.1 : CHARGE[n.kind]);
 
 // One step of the layout: every pair pushes apart, every link pulls to its
 // length. `heat` scales the forces, so a cooled graph holds still.
@@ -139,9 +110,9 @@ function step(g: Graph, heat: number) {
     let d2 = dx * dx + dy * dy;
     if (d2 < 1) { d2 = 1; dx = 1; dy = 0; }
     const d = Math.sqrt(d2);
-    let f = Math.min((2600 * CHARGE[a.kind] * CHARGE[b.kind]) / d2, 8);
-    // room for the labels, and more between two goals, whose names run long
-    const minD = a.r + b.r + (a.kind === "goal" && b.kind === "goal" ? 96 : 22);
+    let f = Math.min((2600 * charge(a) * charge(b)) / d2, 8);
+    // room for the labels, and more between two that hold things
+    const minD = a.r + b.r + (a.full && b.full ? 80 : 22);
     if (d < minD) f += (minD - d) * 0.12;
     f *= heat;
     const fx = (dx / d) * f, fy = (dy / d) * f;
@@ -170,17 +141,15 @@ function settle(g: Graph, rounds: number, from = 1) {
   for (const n of g.nodes) { n.vx = 0; n.vy = 0; }
 }
 
-// The routine still opens some notes with a score ("Holding at 99, which ...").
-// That sentence is left out; the rest of the note is shown as it was written.
-const unscored = (note: string) => note.trim().replace(/^(?:(?:Holding|Staying) at|(?:Moving|Moved)(?: from)? \d{1,3} to) \d{1,3}\b[^.\n]*\.\s+/, "");
-
 const COLD = 0.02;
+const holdsLine = (n: number) => (n ? `${n} ${n === 1 ? "thing" : "things"} inside` : "Nothing inside yet");
+// a note's opening words, without the marks that make its headings and bullets
+const opening = (note: string) => note.replace(/^[#*\s]+/gm, "").replace(/\s+/g, " ").trim();
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
-const stepsLine = (p: Project) =>
-  p.items.length ? `, ${p.items.filter(it => it.checked).length} of ${p.items.length} ${p.items.length === 1 ? "step" : "steps"} checked` : "";
 
 // the order names are drawn in, and the order they give way to each other
-const RANK: Record<MapNode["kind"], number> = { root: 0, goal: 1, project: 2, action: 3, item: 4 };
+const RANK: Record<MapNode["kind"], number> = { root: 0, project: 2, action: 3, item: 4 };
+const rank = (n: MapNode) => (n.full ? 1 : RANK[n.kind]);
 
 // ---- The light --------------------------------------------------------------
 // A high priority dot burns like a filament, and the lines between it and the
@@ -193,7 +162,7 @@ const BEAT = 4600;                          // ms from one pulse to the next
 const PACE = 0.24, TAIL = 46;               // how fast a pulse runs, in the map's own units a ms, and how long its tail is
 const CATCH = 760, COOL = 600, RING = 1300; // ms for a filament to catch, for it to cool, and for a ring to spread
 const CATCHES = [[0, 0], [0.09, 0.9], [0.2, 0.3], [0.42, 1.35], [1, 1]]; // it flickers first: when, and how bright
-const REACH: Record<MapNode["kind"], number> = { root: 26, goal: 36, project: 28, action: 22, item: 12 }; // how far its ring spreads
+const REACH: Record<MapNode["kind"], number> = { root: 26, project: 32, action: 22, item: 12 }; // how far its ring spreads
 const part = (x: number) => Math.max(0, Math.min(1, x));
 function brightness(l: Lamp | undefined, t: number, still: boolean) {
   if (!l || still) return l?.on ? 1 : 0;
@@ -205,59 +174,16 @@ function brightness(l: Lamp | undefined, t: number, still: boolean) {
   return Math.max(l.from * (1 - x), y0 + ((y1 - y0) * (x - x0)) / (x1 - x0));
 }
 
-// What finished means for a goal. Only Knox fills this in, and until he does it
-// says nothing. Enter or leaving the box saves it; Escape puts the old words back.
-const unsaved = new Map<string, string>(); // by goal: words that didn't save, back in the box when it is next opened
-function DoneWhen({ goal, onSave }: { goal: Goal; onSave: (id: string, text: string) => Promise<boolean> }) {
-  const saved = goal.finish || "";
-  const [text, setText] = useState(unsaved.get(goal.id) ?? saved);
-  const box = useRef<HTMLTextAreaElement>(null);
-  // new words from Notion come in, unless this box is being typed in
-  const shown = useRef(saved);
-  useEffect(() => {
-    if (shown.current === saved) return;
-    shown.current = saved;
-    if (document.activeElement !== box.current) setText(saved);
-  }, [saved]);
-  const sent = useRef<string | null>(null);
-  const save = () => {
-    const line = text.trim();
-    if (line === saved || line === sent.current) return;
-    sent.current = line;
-    onSave(goal.id, line).then(ok => { sent.current = null; if (ok) unsaved.delete(goal.id); else unsaved.set(goal.id, line); });
-  };
-  // a box closed mid-word (Alt and a number, a click on the map) saves what is in it
-  const last = useRef(save);
-  useEffect(() => { last.current = save; });
-  useEffect(() => () => last.current(), []);
-  return (
-    <label className="done-when">
-      <span className="meta">Done when</span>
-      <textarea
-        ref={box} className="field" rows={2} value={text}
-        placeholder="Say what finished means"
-        onChange={(e) => setText(e.target.value)}
-        onBlur={save}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.blur(); }
-          if (e.key === "Escape") { e.stopPropagation(); unsaved.delete(goal.id); setText(saved); }
-        }}
-      />
-    </label>
-  );
-}
-
 export function MapStage({
-  open, onToggle, goals, projects, actions, loading, vault,
-  onOpenProject, onOpenAction, onSaveFinish, onMove, onFlag, onAdd, onFile, onToQueue, onExtract, undoNext, onUndo,
+  open, onToggle, projects, actions, loading, vault,
+  onOpenProject, onOpenAction, onMove, onFlag, onAdd, onFile, onToQueue, onExtract, undoNext, onUndo,
 }: {
   open: boolean; onToggle: () => void;
-  goals: Goal[]; projects: Project[]; actions: ActionItem[];
+  projects: Project[]; actions: ActionItem[];
   loading: boolean;
   vault: string; // the Obsidian vault's name, or "" where there is no vault to link to
   onOpenProject: (id: string) => void;
   onOpenAction: (id: string) => void;
-  onSaveFinish: (id: string, text: string) => Promise<boolean>; // his line for what finished means
   onMove: (what: MapRef, into: MapRef | null) => void;           // a thing put inside another, or taken out to the centre
   onFlag: (ids: string[], on: boolean, name: string) => void;    // a dot and all it holds marked high priority, or not
   onAdd: (title: string, into: MapRef | null) => Promise<unknown>; // something new, inside this or at the centre
@@ -273,7 +199,7 @@ export function MapStage({
   const opsRef = useRef({ onOpenProject, onOpenAction, onToQueue, onExtract, onMove, onFlag });
   useEffect(() => { opsRef.current = { onOpenProject, onOpenAction, onToQueue, onExtract, onMove, onFlag }; });
 
-  const built = useMemo(() => buildGraph(goals, projects, actions), [goals, projects, actions]);
+  const built = useMemo(() => buildGraph(projects, actions), [projects, actions]);
   const graphRef = useRef<Graph>(built);
   const membersRef = useRef("");
   const heatRef = useRef(0);
@@ -284,6 +210,14 @@ export function MapStage({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [fitted, setFitted] = useState(true);
   const [over, setOver] = useState(false);
+  const [shut, setShut] = useState<Set<string>>(new Set()); // folded away in the list, remembered on this device
+  useEffect(() => { try { setShut(new Set(JSON.parse(localStorage.getItem("map_shut") || "[]"))); } catch {} }, []);
+  const fold = (id: string) => setShut(cur => {
+    const next = new Set(cur);
+    if (!next.delete(id)) next.add(id);
+    try { localStorage.setItem("map_shut", JSON.stringify([...next])); } catch {}
+    return next;
+  });
   const [overRow, setOverRow] = useState<string | null>(null); // the row of the list that something is held over
   const [carry, setCarry] = useState<{ id: string; into: string | null } | null>(null); // what is being carried, and what it would go into
   const [adding, setAdding] = useState(false);
@@ -291,7 +225,7 @@ export function MapStage({
   const [busy, setBusy] = useState(false);
 
   // New rows keep the places the old ones had; the layout is run to rest
-  // again only when something joined, left or moved to another goal.
+  // again only when something joined, left or moved inside another.
   useEffect(() => {
     const prev = new Map(graphRef.current.nodes.map(n => [n.id, n]));
     built.nodes.forEach(n => { const o = prev.get(n.id); if (o && o !== n) { n.x = o.x; n.y = o.y; } });
@@ -319,7 +253,7 @@ export function MapStage({
       anchor: null as null | { sx: number; sy: number; wx: number; wy: number },
     };
     let hoverId: string | null = null;
-    let drag: { node?: MapNode; panning?: boolean; sx: number; sy: number; ox: number; oy: number; with?: { n: MapNode; dx: number; dy: number }[] } | null = null;
+    let drag: { node?: MapNode; panning?: boolean; sx: number; sy: number; ox: number; oy: number; with?: { n: MapNode; dx: number; dy: number }[]; framed?: boolean } | null = null;
     let aimed: MapNode | null = null; // what the thing being carried would go into
 
     // frame the whole graph in the box, with room under it for the labels
@@ -477,13 +411,11 @@ export function MapStage({
         // a stretch of this line, from one distance along it to another
         const stretch = (d0: number, d1: number) => {
           const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
-          ctx.lineDashOffset = d0; // the dashes stay where they are, however much of the line is drawn
           ctx.beginPath(); ctx.moveTo(a.x + ux * d0, a.y + uy * d0); ctx.lineTo(a.x + ux * d1, a.y + uy * d1); ctx.stroke();
         };
         const along = (d: number) => [a.x + ((b.x - a.x) * d) / len, a.y + ((b.y - a.y) * d) / len] as const;
-        ctx.strokeStyle = on ? inkAlpha(C.ink, 0.5) : inkAlpha(C.ink, (e.guess ? 0.24 : 0.16) * dim);
+        ctx.strokeStyle = on ? inkAlpha(C.ink, 0.5) : inkAlpha(C.ink, 0.16 * dim);
         ctx.lineWidth = (on ? 1.1 : 0.7) / view.scale;
-        ctx.setLineDash(e.guess && !moving ? [4 / view.scale, 4 / view.scale] : []);
         stretch(0, len);
 
         // the current in it, as far along as the light has got
@@ -512,7 +444,7 @@ export function MapStage({
         }
         ctx.globalAlpha = 1;
       }
-      ctx.setLineDash([]); ctx.lineDashOffset = 0;
+      ctx.setLineDash([]);
 
       // the light round each lit dot, under every dot and name
       const flares = new Map<string, number>();
@@ -560,12 +492,12 @@ export function MapStage({
         const dot = (fill: string | CanvasGradient, size = r) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(n.x, n.y, size, 0, Math.PI * 2); ctx.fill(); };
         const ring = (color: string, width: number) => { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.arc(n.x, n.y, r + 4, 0, Math.PI * 2); ctx.stroke(); };
         ctx.globalAlpha = alpha(n);
-        if (n.kind === "goal") {
-          // a goal is a ringed dot. The ring measures nothing
+        if (n.full) {
+          // the ring says something is inside. It measures nothing
           ring(C.muted, 1.2 / root2);
           dot(hot ? C.ink : C.ink2);
         } else {
-          const fills: Record<MapNode["kind"], string> = { root: C.ink, goal: C.ink2, project: C.muted, action: n.done ? C.rule3 : C.ink2, item: n.done ? C.rule : C.muted2 };
+          const fills: Record<MapNode["kind"], string> = { root: C.ink, project: C.muted, action: n.done ? C.rule3 : C.ink2, item: n.done ? C.rule : C.muted2 };
           // the node under the pointer, and the chosen one, take the signal colour
           dot(hot && !lamp?.on ? C.accent : fills[n.kind]);
           if (n.kind === "root") ring(C.rule3, 1 / view.scale);
@@ -578,19 +510,19 @@ export function MapStage({
             g.addColorStop(0, middle); g.addColorStop(1, edge); dot(g, size);
           };
           ctx.globalAlpha = a;
-          if (n.kind === "goal" || n.kind === "root") ring(C.glow, 1.2 / root2);
+          if (n.full || n.kind === "root") ring(C.glow, 1.2 / root2);
           if (!lamp!.on) { filament(C.glow, C.deep); ctx.globalAlpha = a * b ** 3; } // it cools through red
           filament(C.hot, C.glow);
         }
-        // names: always for the centre, goals and projects; steps and today's
+        // names: always for the centre and the things round it; steps and today's
         // items when lit or zoomed in. They are drawn after every node, below.
-        if (n.kind === "root" || n.kind === "goal" || n.kind === "project" || hot || view.scale > 1.5) names.push({ n, r, hot, a: alpha(n) });
+        if (n.kind === "root" || n.kind === "project" || hot || view.scale > 1.5) names.push({ n, r, hot, a: alpha(n) });
         ctx.globalAlpha = 1;
       }
-      // The names, most important first: the lit one, the centre, goals, then
-      // projects, the high priority ones ahead of the rest. One that would land on
+      // The names, most important first: the lit one, the centre, what holds
+      // things, then the rest, the high priority ones ahead of the rest. One that would land on
       // a name already drawn waits for a closer zoom or the pointer.
-      names.sort((p, q) => Number(q.hot) - Number(p.hot) || RANK[p.n.kind] - RANK[q.n.kind] || Number(!!q.n.glow) - Number(!!p.n.glow));
+      names.sort((p, q) => Number(q.hot) - Number(p.hot) || rank(p.n) - rank(q.n) || Number(!!q.n.glow) - Number(!!p.n.glow));
       const taken: number[][] = [];
       ctx.textAlign = "center";
       for (const { n, r, hot, a } of names) {
@@ -685,6 +617,7 @@ export function MapStage({
           if (!drag.with) {
             const own = holds(g, node.id); // all it holds comes along
             drag.with = g.nodes.filter(n => own.has(n.id)).map(n => ({ n, dx: n.x - node.x, dy: n.y - node.y }));
+            drag.framed = fitRef.current;
             leaveFit(); // the frame holds still while a node is carried
             setSelectedId(null); setCarry({ id: node.id, into: null });
           }
@@ -717,6 +650,7 @@ export function MapStage({
       const held = drag, into = e.type === "pointerup" ? aimed : null;
       drag = null; aimed = null;
       if (held?.with) { setCarry(null); heatRef.current = 0.6; } // what is let go settles in
+      if (held?.framed) { fitRef.current = true; setFitted(true); } // and the whole map stays in view
       markQueue(null);
       if (!held) return;
       const moved = Math.hypot(p.x - held.ox, p.y - held.oy);
@@ -730,7 +664,7 @@ export function MapStage({
         if (outside && queueUnder(e)) {
           if (node.kind === "project") opsRef.current.onToQueue(node.refId);
           if (node.kind === "item") opsRef.current.onExtract(node.refId, node.id.slice(4));
-        } else if (into && into.id !== (node.guess ? null : node.parentId)) opsRef.current.onMove(refOf(node)!, refOf(into));
+        } else if (into && into.id !== node.parentId) opsRef.current.onMove(refOf(node)!, refOf(into));
       } else if (held.panning && moved < 6) {
         setSelectedId(null);
       }
@@ -812,17 +746,15 @@ export function MapStage({
 
   // what the chosen node stands for
   const sel = selectedId ? built.nodes.find(n => n.id === selectedId) ?? null : null;
-  const selGoal = sel?.kind === "goal" ? goals.find(g => g.id === sel.refId) ?? null : null;
   const selProject = sel && (sel.kind === "project" || sel.kind === "item") ? projects.find(p => p.id === sel.refId) ?? null : null;
   const selStep = sel?.kind === "item" ? selProject?.items.find(it => `itm-${it.id}` === sel.id) ?? null : null;
   const selAction = sel?.kind === "action" ? actions.find(a => a.id === sel.refId) ?? null : null;
   const nodeOf = (id: string | null | undefined) => built.nodes.find(n => n.id === id) ?? null;
-  const kids = (id: string) => built.nodes.filter(n => n.parentId === id && (n.kind === "goal" || n.kind === "project"));
-  const countLine = (id: string) => { const n = kids(id).length; return n ? `${n} ${n === 1 ? "thing" : "things"} inside` : "Nothing inside yet"; };
+  const kids = (id: string) => built.nodes.filter(n => n.parentId === id).sort((p, q) => RANK[p.kind] - RANK[q.kind]); // things, then Today's rows, then steps
   // one thing let go on another, by the names of their dots. Never into itself or its own
   const put = (id: string, to: string) => {
     const n = nodeOf(id), t = nodeOf(to), what = n && refOf(n);
-    if (!n || !t || !what || t.kind === "action" || holds(built, id).has(to) || (n.parentId === to && !n.guess)) return;
+    if (!n || !t || !what || t.kind === "action" || holds(built, id).has(to) || n.parentId === to) return;
     onMove(what, refOf(t));
   };
   const close = (
@@ -836,14 +768,11 @@ export function MapStage({
         <span className="meta">Inside</span>
         <select className="field" value={parent.id} onChange={(e) => { setSelectedId(null); put(sel.id, e.target.value); }}>
           <option value="root">Nothing, it stands on its own</option>
-          {built.nodes.filter(n => (n.kind === "goal" || n.kind === "project") && !own!.has(n.id)).map(n => <option key={n.id} value={n.id}>{clip(n.label, 60)}</option>)}
+          {built.nodes.filter(n => n.kind === "project" && !own!.has(n.id)).map(n => <option key={n.id} value={n.id}>{clip(n.label, 60)}</option>)}
         </select>
       </label>
       {parent.kind !== "root" && (
         <button type="button" className="btn" onClick={() => { setSelectedId(null); put(sel.id, "root"); }} title={`Take it out of ${parent.label}. Everything inside it stays inside it`}>Detach</button>
-      )}
-      {sel.guess && parent.kind !== "root" && (
-        <p className="meta">A guess, from shared words. <button type="button" className="btn btn--bare" onClick={() => put(sel.id, parent.id)}>Keep it here</button></p>
       )}
     </div>
   );
@@ -857,8 +786,8 @@ export function MapStage({
         if (e.key === "Enter") { e.preventDefault(); submit(); }
         if (e.key === "Escape") { e.stopPropagation(); setAdding(false); setDraft(""); }
       }}
-      placeholder={room ? "Name it, then Enter" : "New project, then Enter"}
-      aria-label={room ? `Something new inside ${sel!.label}` : "New project name"}
+      placeholder="Name it, then Enter"
+      aria-label={room ? `Something new inside ${sel!.label}` : "Something new on the map"}
     />
   );
   const addKey = adding ? addBox : <button type="button" className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={12} />Add inside</button>;
@@ -871,35 +800,38 @@ export function MapStage({
       ><Icon name="star" size={12} />High priority</button>
     </div>
   );
-  const empty = !loading && goals.length === 0 && projects.length === 0;
+  const empty = !loading && projects.length === 0;
   // The list beside the open map: the same things in the same order of what holds
   // what, each a row that can be dragged onto another.
   const branch = (n: MapNode): React.ReactNode => {
-    const inner = kids(n.id), p = n.kind === "project" ? projects.find(x => x.id === n.refId) : null, finish = n.kind === "goal" ? goals.find(g => g.id === n.refId)?.finish : "";
+    const inner = kids(n.id), folded = shut.has(n.id);
     return (
       <li key={n.id}>
-        <button
-          type="button" className={overRow === n.id ? "index-row is-over" : "index-row"} data-kind={n.kind} aria-pressed={selectedId === n.id}
-          onClick={(e) => (e.shiftKey ? engine.current?.mark(n.id) : setSelectedId(cur => (cur === n.id ? null : n.id)))}
-          onDoubleClick={() => { if (p) onOpenProject(p.id); }}
-          title={n.kind === "project" ? "Drag it onto anything to put it inside. Double-click to open it" : "Drag it onto anything to put it inside"}
-          draggable={!n.refId!.startsWith("temp-")}
-          onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData("text/plain", n.id); e.dataTransfer.setData("x-map/thing", ""); e.dataTransfer.effectAllowed = "move"; setCarry({ id: n.id, into: null }); }}
-          onDragEnd={() => { setCarry(null); setOverRow(null); }}
-          {...takes(n.id)}
-        >
-          <span className="t">{n.label}</span>
-          {n.glow && <Star />}
-          {n.guess && n.parentId !== "root" && <span className="fig" title="Placed here by shared words">guess</span>}
-          {p && p.items.length > 0 && <span className="fig" title="Steps checked">{p.items.filter(it => it.checked).length}/{p.items.length}</span>}
-        </button>
-        {finish && <p className="note">Done when {finish}</p>}
-        {inner.length > 0 && <ul>{inner.map(branch)}</ul>}
+        <div className="index-line">
+          {inner.length > 0 ? (
+            <button type="button" className="fold" aria-expanded={!folded} aria-label={`${folded ? "Show" : "Hide"} what is inside ${n.label}`} onClick={() => fold(n.id)}><Icon name="right" size={13} /></button>
+          ) : <span className="fold" />}
+          <button
+            type="button" className={overRow === n.id ? "index-row is-over" : "index-row"} data-kind={n.kind} data-done={n.done || undefined} aria-pressed={selectedId === n.id}
+            onClick={(e) => (e.shiftKey ? engine.current?.mark(n.id) : setSelectedId(cur => (cur === n.id ? null : n.id)))}
+            onDoubleClick={() => (n.kind === "action" ? onOpenAction(n.refId!) : onOpenProject(n.refId!))}
+            title="Drag it onto anything to put it inside. Double-click to open it"
+            draggable={!/^(?:temp-|itm-temp-)/.test(n.kind === "item" ? n.id : n.refId!)}
+            onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData("text/plain", n.id); e.dataTransfer.setData("x-map/thing", ""); e.dataTransfer.effectAllowed = "move"; setCarry({ id: n.id, into: null }); }}
+            onDragEnd={() => { setCarry(null); setOverRow(null); }}
+            {...takes(n.id)}
+          >
+            <span className="t">{n.label}</span>
+            {n.glow && <Star />}
+            {n.kind === "action" ? <span className="fig">Today</span> : folded && <span className="fig">{inner.length}</span>}
+          </button>
+        </div>
+        {inner.length > 0 && !folded && <ul>{inner.map(branch)}</ul>}
       </li>
     );
   };
   const takes = (id: string) => {
-    const can = () => !!carry && carry.id !== id && !holds(built, carry.id).has(id);
+    const can = () => !!carry && carry.id !== id && !id.startsWith("act-") && !holds(built, carry.id).has(id);
     return {
       onDragOver: (e: React.DragEvent) => {
         if (!e.dataTransfer.types.includes("x-map/thing")) return;
@@ -944,11 +876,11 @@ export function MapStage({
           ref={canvasRef}
           className="stage-canvas"
           role="img"
-          aria-label={`Map of ${goals.length} goals and ${projects.length} projects. The same rows are listed when the queue or the map is opened.`}
+          aria-label={`Map of ${projects.length} things and what is inside them. The same rows are listed when the map is opened.`}
         />
         <header className="stage-head">
           <h2>Map</h2>
-          {!loading && <span className="count">{goals.length} {goals.length === 1 ? "goal" : "goals"}, {projects.length} {projects.length === 1 ? "project" : "projects"}</span>}
+          {!loading && <span className="count">{projects.length} {projects.length === 1 ? "thing" : "things"}</span>}
         </header>
         <div className="stage-tools">
           {adding && !room && addBox}
@@ -959,40 +891,29 @@ export function MapStage({
           {!fitted && <button type="button" className="btn btn--bare" onClick={refit} title="Frame the whole map again">Fit</button>}
           <button
             type="button" className="icon-btn icon-btn--bare"
-            aria-label={adding ? "Cancel" : room ? `Add something inside ${sel!.label}` : "Add a project"} aria-expanded={adding}
-            title={adding ? "Cancel" : room ? "Add something inside this" : "Add a project"}
+            aria-label={adding ? "Cancel" : room ? `Add something inside ${sel!.label}` : "Add something"} aria-expanded={adding}
+            title={adding ? "Cancel" : room ? "Add something inside this" : "Add something"}
             onClick={() => { if (adding) setDraft(""); setAdding(!adding); }}
           ><Icon name={adding ? "close" : "plus"} size={14} /></button>
           <ExpandButton name="the map" open={open} onToggle={onToggle} />
         </div>
 
         {over ? (
-          <p className="stage-hint">Drop it on a goal or a project to put it inside, or on open ground to keep it as a project of its own.</p>
+          <p className="stage-hint">Drop it on anything to put it inside, or on open ground to let it stand on its own.</p>
         ) : held ? (
           <p className="stage-hint" role="status">{!onto ? <>Drop <b>{clip(held.label, 40)}</b> on anything to put it inside</> : onto.kind === "root" ? <>Let go and <b>{clip(held.label, 40)}</b> stands on its own</> : <>Let go to put <b>{clip(held.label, 40)}</b> inside <b>{clip(onto.label, 40)}</b></>}</p>
         ) : empty ? (
-          <p className="stage-hint">Nothing on the map yet. Add a project with the plus, or drop a queue row here.</p>
+          <p className="stage-hint">Nothing on the map yet. Add something with the plus, or drop a queue row here.</p>
         ) : null}
 
-        {selGoal && (
-          <aside className="stage-card" aria-label={selGoal.title}>
-            {close}
-            <h3 className="name">{selGoal.title}</h3>
-            <span className="meta">Goal. {countLine(selGoal.id)}</span>
-            {place}
-            {flagKey}
-            <DoneWhen key={selGoal.id} goal={selGoal} onSave={onSaveFinish} />
-            {selGoal.notes?.trim() ? <><span className="meta">From the morning routine</span><p className="note">{unscored(selGoal.notes)}</p></> : null}
-            {vault ? <div className="acts"><a className="btn" href={noteUrl(vault, "Goals", selGoal.title)}>Open note</a></div> : null}
-          </aside>
-        )}
         {selProject && !selStep && (
           <aside className="stage-card" aria-label={selProject.title}>
             {close}
             <h3 className="name">{selProject.title}</h3>
-            <span className="meta">Project{stepsLine(selProject)}</span>
+            <span className="meta">{holdsLine(kids(sel!.id).length)}</span>
             {place}
             {flagKey}
+            {selProject.notes?.trim() ? <p className="note note--clip">{opening(selProject.notes)}</p> : null}
             {selProject.items.length > 0 && (
               <ul className="steps">
                 {selProject.items.slice(0, 6).map(it => <li key={it.id} className={it.checked ? "is-done" : undefined}><span>{it.text || "Untitled"}</span></li>)}
@@ -1002,7 +923,7 @@ export function MapStage({
             <div className="acts">
               <button type="button" className="btn btn--primary" onClick={() => onOpenProject(selProject.id)}>Open</button>
               <button type="button" className="btn" onClick={() => { setSelectedId(null); onToQueue(selProject.id); }}>Send to the queue</button>
-              {vault ? <a className="btn" href={noteUrl(vault, "Projects", selProject.title)}>Open note</a> : null}
+              {vault ? <a className="btn" href={noteUrl(vault, selProject)}>Open note</a> : null}
             </div>
           </aside>
         )}
@@ -1010,11 +931,11 @@ export function MapStage({
           <aside className="stage-card" aria-label={selStep.text}>
             {close}
             <h3 className="name">{selStep.text || "Untitled"}</h3>
-            <span className="meta">{selStep.checked ? "A finished step" : "A step"} in {selProject.title}</span>
+            <span className="meta">{selStep.checked ? "Checked off, in " : "In "}{selProject.title}</span>
             {place}
             {flagKey}
             <div className="acts">
-              <button type="button" className="btn btn--primary" onClick={() => onOpenProject(selProject.id)}>Open the project</button>
+              <button type="button" className="btn btn--primary" onClick={() => onOpenProject(selProject.id)}>Open {clip(selProject.title, 22)}</button>
               <button type="button" className="btn" onClick={() => { setSelectedId(null); onExtract(selProject.id, selStep.id); }}>Pull out to the queue</button>
             </div>
           </aside>
@@ -1035,14 +956,14 @@ export function MapStage({
       </div>
 
       {open && (
-        <aside className="stage-index" aria-label="Goals and projects, and what is inside them">
+        <aside className="stage-index" aria-label="Everything on the map, and what is inside it">
           <header className="pane-head">
             <h3>What’s inside what</h3>
           </header>
           <div className="pane-body">
             <ul className="index-tree">{kids("root").map(branch)}</ul>
             {carry && held && held.parentId !== "root" && <p className={overRow === "root" ? "index-out is-over" : "index-out"} {...takes("root")}>Drop it here to take it out</p>}
-            {goals.length === 0 && projects.length === 0 && <p className="pane-empty">No goals or projects yet.</p>}
+            {projects.length === 0 && <p className="pane-empty">Nothing here yet.</p>}
           </div>
         </aside>
       )}

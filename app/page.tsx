@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef, forwardRef, useImperativeHandle } from "react";
-import { DoneButton, ExpandButton, Icon, PANES, Star, htmlToText, isTextField, justDismissed, onLocalDay, readBoardCache, readVault, writeBoardCache } from "./_board/kit";
-import type { ActionItem, ChecklistItem, Email, Goal, PaneKey, Project, SavedLink, Task, Verse } from "./_board/kit";
+import { DoneButton, ExpandButton, Icon, PANES, Star, holderOf, htmlToText, isTextField, justDismissed, onLocalDay, readBoardCache, readVault, writeBoardCache } from "./_board/kit";
+import type { ActionItem, ChecklistItem, Email, PaneKey, Project, SavedLink, Task, Verse } from "./_board/kit";
 import { DeckDate, DeckMiddle } from "./_board/deck";
 import { Dock, FootKey } from "./_board/dock";
 import { TodayPane } from "./_board/today";
@@ -159,8 +159,8 @@ function TaskList({ tasks, empty = "Nothing queued.", onComplete, onEdit, onOpen
 
 // One project in the list beside the queue: click to open it, drag it into
 // the queue to bring it back, drop a queue row on it to file that row inside.
-function ProjectRow({ project, onOpen, onMerge, onFlag }: {
-  project: Project; onOpen: (id: string) => void; onMerge: (targetId: string, sourceId: string) => void;
+function ProjectRow({ project, onOpen, onPut, onFlag }: {
+  project: Project; onOpen: (id: string) => void; onPut: (into: string, id: string) => void;
   onFlag: (ids: string[], on: boolean, name: string) => void;
 }) {
   const [over, setOver] = useState(false);
@@ -187,7 +187,7 @@ function ProjectRow({ project, onOpen, onMerge, onFlag }: {
         if (!e.dataTransfer.types.includes("x-list/short")) return;
         e.preventDefault(); e.stopPropagation();
         const id = e.dataTransfer.getData("text/plain");
-        if (id && id !== project.id) onMerge(project.id, id);
+        if (id && id !== project.id) onPut(project.id, id);
       }}
     >
       <p
@@ -329,7 +329,6 @@ function Dashboard() {
   const [longTerm, setLongTerm] = useState<Project[]>(() => cached?.longTerm ?? []);
   const [clients, setClients] = useState<Task[]>([]);
   const [actions, setActions] = useState<ActionItem[]>(() => cached?.actions ?? []);
-  const [goals, setGoals] = useState<Goal[]>(() => cached?.goals ?? []);
   const [openActionId, setOpenActionId] = useState<string | null>(null);
   const [verse, setVerse] = useState<Verse | null>(null);
   const [allVerses, setAllVerses] = useState<Verse[]>([]);
@@ -486,8 +485,7 @@ function Dashboard() {
       setLongTerm(data.longTerm || []);
       setClients((data.clients || []).slice().sort(byClient));
       setActions(nextActions);
-      setGoals(data.goals || []);
-      writeBoardCache({ shortTerm: nextShort, longTerm: data.longTerm || [], actions: nextActions, goals: data.goals || [] });
+      writeBoardCache({ shortTerm: nextShort, longTerm: data.longTerm || [], actions: nextActions });
     } catch {}
   }, []);
 
@@ -605,32 +603,9 @@ function Dashboard() {
     await fetchTasks();
   };
 
-  // What finished means for a goal, in Knox's own words. Nothing on the board
-  // changes until it is stored; if it isn't, his words stay in the box.
-  const saveGoalFinish = useCallback(async (id: string, finish: string) => {
-    const g = goals.find(x => x.id === id);
-    if (!g) return false;
-    const prev = g.finish || "";
-    const send = async (text: string) => {
-      try {
-        const res = await fetch("/api/notion", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "setFinish", id, finish: text }),
-        });
-        if (!res.ok) return false;
-      } catch { return false; }
-      setGoals(cur => cur.map(x => (x.id === id ? { ...x, finish: text } : x)));
-      return true;
-    };
-    if (!(await send(finish))) { toast("Couldn’t save that line. It is still in the box, try again"); return false; }
-    pushUndo(`edit when “${undoClip(g.title)}” is done`, async () => { await send(prev); });
-    return true;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [goals, toast, pushUndo]);
-
-  // What sits inside what on the map. A goal, a project or one of Today's rows keeps
+  // What sits inside what on the map. A thing there, or one of Today's rows keeps
   // the line for it with its own row. A step lives in its project's list, so it moves
-  // from list to list, and becomes a project of its own when it is put anywhere else.
+  // from list to list, and gets a row of its own when it is put anywhere else.
   const placing = useRef<Promise<boolean>>(Promise.resolve(true)); // one save at a time, so the last place chosen is the one kept
   const send = (body: Record<string, unknown>) => fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const placeRow = async (id: string, title: string, prev: string, under: string) => {
@@ -638,7 +613,7 @@ function Dashboard() {
     // from: only a row still showing that is changed, so a late failure leaves a newer choice alone
     const show = (to: string, from?: string) => {
       const set = <T extends { id: string; under?: string }>(rows: T[]) => rows.map(x => (x.id === id && (from === undefined || (x.under || "") === from) ? { ...x, under: to } : x));
-      setGoals(set); setLongTerm(set); setShortTerm(set); setActions(set);
+      setLongTerm(set); setShortTerm(set); setActions(set);
     };
     const put = (to: string) => {
       show(to);
@@ -710,12 +685,11 @@ function Dashboard() {
     if (said) toast(said, () => { off(); run().then(() => toast(`Undid: ${label}`), () => toast("Undo failed")); });
     return true;
   };
-  const nameOf = (r: MapRef) => (r.kind === "item" ? findProject(r.owner!)?.items.find(it => it.id === r.id)?.text : r.kind === "goal" ? goals.find(g => g.id === r.id)?.title : r.kind === "action" ? actions.find(a => a.id === r.id)?.title : findProject(r.id)?.title) || "Untitled";
+  const nameOf = (r: MapRef) => (r.kind === "item" ? findProject(r.owner!)?.items.find(it => it.id === r.id)?.text : r.kind === "action" ? actions.find(a => a.id === r.id)?.title : findProject(r.id)?.title) || "Untitled";
   const isNew = (r: MapRef | null) => !!r && (r.id.startsWith("temp-") || !!r.owner?.startsWith("temp-"));
   // the line that says a thing is inside this one. A step has to become a project first
   const lineFor = async (into: MapRef | null): Promise<string | null> => {
     if (!into) return "none";
-    if (into.kind === "goal") return nameOf(into).trim();
     const at = into.kind === "item" ? await stepToProject(into.owner!, into.id, `${nameOf({ kind: "project", id: into.owner! })} #${into.owner}`) : { id: into.id, title: nameOf(into) };
     return at && `${at.title.trim()} #${at.id}`;
   };
@@ -727,19 +701,18 @@ function Dashboard() {
       const line = await lineFor(into);
       if (!line) return false;
       if (what.kind !== "item") {
-        const row = [...goals, ...longTerm, ...actions].find(x => x.id === what.id) as { under?: string } | undefined;
+        const row = [...longTerm, ...actions].find(x => x.id === what.id) as { under?: string } | undefined;
         return placeRow(what.id, nameOf(what), row?.under || "", line);
       }
-      if (!into || into.kind === "goal") return !!(await stepToProject(what.owner!, what.id, line));
+      if (!into) return !!(await stepToProject(what.owner!, what.id, line));
       return stepToList(what.owner!, what.id, line.slice(line.lastIndexOf("#") + 1));
     }, where ? `“${name}” is in “${where}”` : `“${name}” stands on its own`);
   };
-  // a queue row let go on the map: a single task becomes a step, one with steps of its own stays whole
+  // a queue row let go on the map, or on the list beside the queue: it goes in whole
   const fileFromQueue = async (taskId: string, into: MapRef | null) => {
     const t = shortTerm.find(x => x.id === taskId);
     if (!t || isNew({ kind: "project", id: taskId })) return;
     if (!into) { moveTask(taskId, "Long Term"); return; }
-    if (into.kind === "project" && !t.items.length) { mergeInto(into.id, taskId); return; }
     const where = undoClip(nameOf(into));
     await asOne(`put “${undoClip(t.title)}” in “${where}”`, async () => {
       const line = await lineFor(into);
@@ -755,8 +728,7 @@ function Dashboard() {
     await asOne(`add “${undoClip(title)}”`, async () => {
       const line = await lineFor(into);
       if (!line) return false;
-      if (into.kind === "goal") await addProject(title, line);
-      else {
+      {
         const id = line.slice(line.lastIndexOf("#") + 1), res = await send({ action: "addChecklistItem", projectId: id, text: title }).catch(() => null);
         const made = res?.ok ? (await res.json().catch(() => ({}))).item?.id : null;
         if (!made) return false;
@@ -775,11 +747,11 @@ function Dashboard() {
   const flagOnMap = useCallback(async (ids: string[], on: boolean, name: string) => {
     const asked = new Set(ids);
     const change = (rows: { id: string; priority?: boolean }[]) => rows.filter(r => asked.has(r.id) && !r.id.startsWith("temp-") && !!r.priority !== on).map(r => r.id);
-    const pages = change([...goals, ...longTerm, ...actions]), steps = change(longTerm.flatMap(p => p.items)), all = [...pages, ...steps];
+    const pages = change([...longTerm, ...actions]), steps = change(longTerm.flatMap(p => p.items)), all = [...pages, ...steps];
     if (!all.length) return;
     const show = (priority: boolean, which: Set<string>) => {
       const set = <T extends { id: string }>(r: T) => (which.has(r.id) ? { ...r, priority } : r);
-      setGoals(cur => cur.map(set)); setActions(cur => cur.map(set));
+      setActions(cur => cur.map(set));
       setLongTerm(cur => cur.map(p => (p.items.some(it => which.has(it.id)) ? { ...set(p), items: p.items.map(set) } : set(p))));
     };
     // resolves to how many did not take. Those go back, unless a later press has them
@@ -804,7 +776,7 @@ function Dashboard() {
     if (failed) toast(failed === all.length ? "Couldn’t save that. Nothing changed" : `${failed} of ${all.length} didn’t save and went back to how they were`);
     if (failed < all.length) pushUndo(`${on ? "mark" : "unmark"} ${name ? `“${undoClip(name)}”` : "the whole map"} high priority`, undo);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [longTerm, goals, actions, toast, pushUndo]);
+  }, [longTerm, actions, toast, pushUndo]);
 
   // The + on an event: a queue row, with its day, time and place in the notes.
   const makeTaskFromEvent = async (e: CalEvent) => {
@@ -946,7 +918,7 @@ function Dashboard() {
 
   // Keep the board live: refetch everything on a slow interval and whenever the
   // tab comes back into focus, so the morning routine's writes (the three, the
-  // goals, the Brief) appear by themselves. Skips while a modal is
+  // the Brief) appear by themselves. Skips while a modal is
   // open or an optimistic add is still reconciling, so a background reconcile
   // can't clobber an in-flight edit.
   const tempPendingRef = useRef(false);
@@ -1124,7 +1096,7 @@ function Dashboard() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setLongTerm(prev => prev.filter(p => p.id !== tempId));
-        toast("Couldn’t create project. Try again");
+        toast("Couldn’t add that. Try again");
         return;
       }
       if (data.id) {
@@ -1366,62 +1338,6 @@ function Dashboard() {
     } catch { setShortTerm(prev => prev.filter(t => t.id !== tempId)); await fetchTasks(); toast("Couldn’t pull out. Nothing changed"); }
   };
 
-  // Merge one movable item INTO a bucket: its title (and its own checklist items)
-  // become checklist items in the target, and the source page is archived.
-  const mergeInto = async (targetId: string, sourceId: string) => {
-    if (!sourceId || sourceId === targetId) return;
-    if (targetId.startsWith("temp-") || sourceId.startsWith("temp-")) return;
-    const source = findProject(sourceId);
-    if (!source) return;
-    const target = findProject(targetId), targetTitle = target?.title || "";
-    const title = { text: source.title, checked: false, priority: !!(source.priority || target?.priority) };
-    const steps = source.items.map(it => ({ text: it.text, checked: it.checked, priority: !!(it.priority || target?.priority) }));
-
-    const stamp = Date.now();
-    const merged = [
-      { id: `temp-${stamp}-t`, ...title },
-      ...steps.map((it, i) => ({ id: `temp-${stamp}-${i}`, ...it })),
-    ];
-    // optimistic: remove the source, append its content to the target
-    setLongTerm(prev => prev.filter(p => p.id !== sourceId));
-    setShortTerm(prev => prev.filter(p => p.id !== sourceId));
-    if (openProjectId === sourceId) setOpenProjectId(null);
-    patchProject(targetId, p => ({ ...p, items: [...p.items, ...merged] }));
-
-    let ok = false;
-    let appendedIds: string[] = [];
-    try {
-      const res = await fetch("/api/notion", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "mergeInto", targetId, sourceId,
-          title: source.title, priority: title.priority, items: steps,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      ok = res.ok && !!data.success;
-      appendedIds = data.appendedIds || [];
-    } catch {}
-    // reconcile: swaps temp item ids for real block ids and confirms the source
-    // is gone (or restores the true state if the merge failed)
-    await fetchTasks();
-    const clip = (s: string) => (s.length > 22 ? s.slice(0, 22) + "…" : s);
-    if (ok) {
-      const undoMerge = async () => {
-        await fetch("/api/notion", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "unmerge", sourceId, blockIds: appendedIds }),
-        }).catch(() => {});
-        await fetchTasks();
-      };
-      toast(`Merged “${clip(source.title)}” into “${clip(targetTitle)}”`, undoMerge);
-      pushUndo(`merge “${undoClip(source.title)}”`, undoMerge);
-    } else {
-      toast("Couldn’t file it there. Nothing changed");
-    }
-  };
-
   // Move a task between Short Term and Long Term by dragging it to the other list
   const moveTask = async (id: string, target: "Short Term" | "Long Term") => {
     if (id.startsWith("temp-")) return; // not yet reconciled to a real page id
@@ -1517,7 +1433,7 @@ function Dashboard() {
     if (actions.some(a => a.id === id)) return; // already on the board
     const t = shortTerm.find(x => x.id === id);
     if (!t) {
-      if (longTerm.some(p => p.id === id)) toast("Projects stay on the map. Drag a queue row up instead");
+      if (longTerm.some(p => p.id === id)) toast("That one stays on the map. Drag a queue row up instead");
       return;
     }
     if (actions.length >= 6) { toast("Today is full. It holds six"); return; }
@@ -1839,7 +1755,7 @@ function Dashboard() {
                   }}
                 >
                   <header className="pane-head">
-                    <h2>Projects</h2>
+                    <h2>On the map</h2>
                     <div className="side">
                       <span className="fig">{longTerm.length}</span>
                       <ExpandButton name="the queue" open onToggle={() => togglePane("queue")} />
@@ -1847,11 +1763,11 @@ function Dashboard() {
                   </header>
                   <div className="pane-body">
                     {longTerm.length === 0 ? (
-                      <p className="pane-empty">No projects yet. Drop a queue row here to keep it as one.</p>
-                    ) : longTerm.map(p => <ProjectRow key={p.id} project={p} onOpen={handleOpenProject} onMerge={mergeInto} onFlag={flagOnMap} />)}
+                      <p className="pane-empty">Nothing on the map yet. Drop a queue row here to keep it there.</p>
+                    ) : longTerm.map(p => <ProjectRow key={p.id} project={p} onOpen={handleOpenProject} onPut={(into, id) => fileFromQueue(id, { kind: "project", id: into })} onFlag={flagOnMap} />)}
                   </div>
                   <div className="pane-foot">
-                    <AddTaskInput onAdd={(t) => addProject(t)} placeholder="New project" />
+                    <AddTaskInput onAdd={(t) => addProject(t)} placeholder="Something new" />
                   </div>
                 </div>
               )}
@@ -1859,13 +1775,13 @@ function Dashboard() {
           </section>
         </div>
 
-        {/* The map: the one open box. Goals, the projects under them, their steps. */}
+        {/* The map: the one open box. Things, and what is inside them. */}
         <MapStage
           open={openPane === "map"} onToggle={() => togglePane("map")}
-          goals={goals} projects={longTerm} actions={actions}
+          projects={longTerm} actions={actions}
           loading={loading} vault={vault}
           onOpenProject={handleOpenProject} onOpenAction={handleOpenAction}
-          onSaveFinish={saveGoalFinish} onMove={moveInside} onFlag={flagOnMap} onAdd={addInside}
+          onMove={moveInside} onFlag={flagOnMap} onAdd={addInside}
           onFile={fileFromQueue} undoNext={undoNext} onUndo={undoLast}
           onToQueue={(id) => moveTask(id, "Short Term")} onExtract={extractChecklistItem}
         />
@@ -1954,6 +1870,10 @@ function Dashboard() {
       {openProject && (
         <ProjectModal
           project={openProject}
+          holder={longTerm.find(p => p.id === holderOf(openProject.under, longTerm) && p.id !== openProject.id) ?? null}
+          inside={longTerm.filter(p => p.id !== openProject.id && holderOf(p.under, longTerm) === openProject.id)}
+          onOpenThing={handleOpenProject}
+          key={openProject.id}
           list={shortTerm.some(p => p.id === openProject.id) ? "Short Term" : longTerm.some(p => p.id === openProject.id) ? "Long Term" : null}
           onClose={() => setOpenProjectId(null)}
           onAddItem={addChecklistItem}

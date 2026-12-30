@@ -331,7 +331,7 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 }
 
 /* The map: the one box with no fill. It draws below its head. Opened, an
-   index of the goals and their projects runs down its right side. */
+   index of everything and what is inside it runs down its right side. */
 .cc-stage { display: flex; min-width: 0; min-height: 0; overflow: hidden; }
 .stage-field { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; outline: 1px dashed transparent; outline-offset: -3px; }
 .stage-field.is-over { outline-color: var(--color-accent); }
@@ -364,8 +364,7 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .inside option { background-color: var(--color-paper-2); color: var(--color-ink); }
 .inside > .meta { flex: 1 0 100%; margin: 0; max-width: none; }
 .stage-card .acts > .field { flex: 1; min-width: 0; }
-.done-when { display: grid; gap: var(--space-2xs); }
-.done-when .field { width: 100%; resize: none; field-sizing: content; min-height: calc(2lh + var(--space-xs) * 2 + 2px); max-height: 8lh; }
+.stage-card .note--clip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; flex-shrink: 0; }
 /* the open map's list: each thing over what is inside it, set in along a faint line */
 .stage-index { flex: 0 0 auto; display: flex; flex-direction: column; width: min(24rem, 34%); min-height: 0; border-left: 1px solid var(--glass-rim); background-color: var(--glass-1); }
 .index-tree, .index-tree ul { display: grid; gap: var(--space-3xs); margin: 0; padding: 0; list-style: none; }
@@ -373,8 +372,14 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .index-tree > li { border: 1px solid var(--rim-item); background-color: var(--fill-item); padding: var(--space-2xs); }
 .index-tree ul { margin-left: var(--space-sm); padding-left: var(--space-2xs); border-left: 1px solid var(--rim-section); }
 .index-tree .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.index-tree .note { margin: 0 0 var(--space-2xs); padding: 0 var(--space-xs); max-width: none; font-size: var(--text-sm); line-height: 1.45; color: var(--color-muted); overflow-wrap: anywhere; }
-.index-row[data-kind="goal"], .index-tree > li > .index-row { color: var(--color-ink); font-weight: 500; }
+.index-tree > li > .index-line > .index-row { color: var(--color-ink); font-weight: 500; }
+.index-row[data-done] .t { color: var(--color-muted); text-decoration: line-through; }
+/* the arrow that folds a thing's insides away, and its empty place where there are none */
+.index-line { display: flex; align-items: stretch; }
+.fold { flex: 0 0 26px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--color-muted); }
+button.fold { cursor: pointer; }
+button.fold:hover { background: var(--color-wash-2); color: var(--color-ink); }
+.fold[aria-expanded="true"] svg { transform: rotate(90deg); }
 .index-row[aria-pressed="true"] { background: var(--color-wash-2); color: var(--color-ink); }
 .index-out { margin: 0; max-width: none; padding: var(--space-sm); border: 1px dashed var(--color-muted); color: var(--color-ink-2); font-size: var(--text-md); text-align: center; }
 .index-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); width: 100%; min-height: 36px; padding: var(--space-2xs) var(--space-xs); border: 0; background: none; color: var(--color-ink-2); font: 400 var(--text-md)/1.35 var(--font-body); text-align: left; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
@@ -652,7 +657,7 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
   .stage-field:has(.stage-tools .field) .count { visibility: hidden; }
 }
 @media (max-width: 48rem) {
-  /* the opened map, then its goals under it, as long as they run */
+  /* the opened map, then its list under it, as long as it runs */
   .cc[data-open] .cc-main > .cc-stage.is-open { flex-direction: column; height: auto; }
   .cc-stage.is-open .stage-field { flex: none; height: 60dvh; }
   .stage-index { width: auto; border-left: 0; border-top: 1px solid var(--glass-rim); }
