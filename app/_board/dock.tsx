@@ -25,7 +25,7 @@ import "../dock.css";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { hasFiles, shelfFileBack, shelfFileOut, useFileDrag } from "./filedrag";
+import { hasFiles, shelfFileBack, shelfFileOut, useFileDrag, useLift } from "./filedrag";
 import { errorText, useClipList, useIsland, useIslandRev, useShelfList } from "./island";
 import type { ClipItem, Island, IslandRev, ShelfItem } from "./island";
 import { Icon, useDismiss } from "./kit";
@@ -107,36 +107,6 @@ const MARKS = {
 const Mark = ({ name, size = 30 }: { name: keyof typeof MARKS; size?: number }) => (
   <svg className="mark" width={size} height={size} viewBox="0 0 24 24" aria-hidden focusable="false"><path d={MARKS[name]} /></svg>
 );
-// Dragging out: a press and about 4px of travel with the button still down hands
-// the thing to the app, which starts a real Windows drag of it as a file.
-function useLift<T>(ready: boolean, start: (it: T) => void) {
-  const press = useRef<{ it: T; x: number; y: number } | null>(null);
-  const went = useRef(false); // the press became a drag, so it is no click
-  return {
-    went,
-    of: (it: T) => ({
-      onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
-        went.current = false;
-        if (e.button !== 0) return;
-        press.current = { it, x: e.clientX, y: e.clientY };
-        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the press still counts */ }
-      },
-      onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
-        const p = press.current;
-        if (!p || !ready) return;
-        if (!(e.buttons & 1)) { press.current = null; return; }
-        if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < 4) return;
-        press.current = null;
-        went.current = true;
-        try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* already let go */ }
-        start(p.it);
-      },
-      onPointerUp: () => { press.current = null; },
-      onPointerCancel: () => { press.current = null; },
-    }),
-  };
-}
-
 // ---- What each of the app's keys works ------------------------------------------
 
 function useCopied(island: Island | null, num: number | undefined, say: Say, fail: Say) {

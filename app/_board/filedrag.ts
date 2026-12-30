@@ -5,15 +5,18 @@
 //   "outside"  a file from another window
 //   "shelf"    one of the shelf's own files, on its way out: the bucket may
 //              still want it, the shelf has it already
+//   "bucket"   one of the bucket's, on its way out: neither asks for it, and the
+//              shelf still takes it
 //
 // A drag that began on the page (a row, a picture) is neither.
 //
 // While this is in use a file let go anywhere else on the page does nothing.
 // Left alone, the browser would open it in place of the board.
 
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 
-export type FileDrag = "outside" | "shelf" | null;
+export type FileDrag = "outside" | "shelf" | "bucket" | null;
 
 const SHELF_MS = 30_000; // a drag off the shelf is over by then, whatever was heard
 const BACK_MS = 3_000; // once it has left the window, how long it may take to turn round
@@ -21,6 +24,7 @@ const BACK_MS = 3_000; // once it has left the window, how long it may take to t
 let now: FileDrag = null;
 let ours = false; // the drag began on this page
 let shelfUntil = 0;
+let source: "shelf" | "bucket" = "shelf"; // where the file on its way out came from
 const readers = new Set<() => void>();
 
 const set = (next: FileDrag) => {
@@ -31,19 +35,19 @@ const set = (next: FileDrag) => {
 
 export const hasFiles = (dt: DataTransfer | null) => !!dt && Array.from(dt.types).includes("Files");
 
-/** The app has started a real drag of a file on the shelf. The page is not told when it ends. */
-export const shelfFileOut = () => { shelfUntil = performance.now() + SHELF_MS; };
+/** The app has started a real drag of a file on the shelf, or in the bucket. The page is not told when it ends. */
+export const shelfFileOut = (from: typeof source = "shelf") => { source = from; shelfUntil = performance.now() + SHELF_MS; };
 /** ...or it could not be started after all. */
 export const shelfFileBack = () => { shelfUntil = 0; };
 
 const onOver = (e: DragEvent) => {
-  if (!ours && hasFiles(e.dataTransfer)) set(performance.now() < shelfUntil ? "shelf" : "outside");
+  if (!ours && hasFiles(e.dataTransfer)) set(performance.now() < shelfUntil ? source : "outside");
 };
 // Nothing is entered in its place: it left the window, or was called off. What
 // comes in some time after a shelf file left is another file.
 const onLeave = (e: DragEvent) => {
   if (e.relatedTarget) return;
-  if (now === "shelf") shelfUntil = Math.min(shelfUntil, performance.now() + BACK_MS);
+  if (now && now !== "outside") shelfUntil = Math.min(shelfUntil, performance.now() + BACK_MS);
   set(null);
 };
 // after the box it was let go on has had it
@@ -89,3 +93,34 @@ function subscribe(tell: () => void) {
 }
 
 export const useFileDrag = (): FileDrag => useSyncExternalStore(subscribe, () => now, () => null);
+
+// Dragging out: a press and about 4px of travel with the button still down hands
+// the thing to the app, which starts a real Windows drag of it as a file.
+export function useLift<T>(ready: boolean, start: (it: T) => void, down?: (it: T) => void) {
+  const press = useRef<{ it: T; x: number; y: number } | null>(null);
+  const went = useRef(false); // the press became a drag, so it is no click
+  return {
+    went,
+    of: (it: T) => ({
+      onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+        went.current = false;
+        if (e.button !== 0) return;
+        press.current = { it, x: e.clientX, y: e.clientY };
+        if (ready) down?.(it);
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the press still counts */ }
+      },
+      onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
+        const p = press.current;
+        if (!p || !ready) return;
+        if (!(e.buttons & 1)) { press.current = null; return; }
+        if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < 4) return;
+        press.current = null;
+        went.current = true;
+        try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* already let go */ }
+        start(p.it);
+      },
+      onPointerUp: () => { press.current = null; },
+      onPointerCancel: () => { press.current = null; },
+    }),
+  };
+}

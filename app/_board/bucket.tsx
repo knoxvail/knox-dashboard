@@ -2,19 +2,20 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNow } from "./clock";
-import { useFileDrag } from "./filedrag";
+import { shelfFileBack, shelfFileOut, useFileDrag, useLift } from "./filedrag";
+import { errorText, useIsland } from "./island";
 import { ExpandButton, Icon, writeBoardCache } from "./kit";
 import type { BucketFile, BucketItem } from "./kit";
 
-// The bucket: one list Knox and Blake share. Either of them puts in files,
-// links and short notes, here or on Blake's page, and what either one adds
-// shows for both, newest first, marked with who put it in. Nothing has a
-// status. An item stays until one of them removes it, and a removed one goes
-// to Notion's trash, so it can come back. The one signal is New: what Blake
-// added since Knox last looked.
+// The bucket: where files land. Whatever is put in on the send page, or dropped
+// on the box here, shows newest first: pictures as pictures, the rest by name.
+// Each one drags out as a real file. Nothing says who put it in, and nothing
+// has a status: an item stays until it is removed, and a removed one goes to
+// Notion's trash, so it can come back. The one signal is New: what came in
+// from the send page since Knox last looked.
 
 const API = "/api/blake";
-const BLAKE_PAGE = "https://kmvtesting.vercel.app/blake/";
+const SEND_PAGE = "https://kmvtesting.vercel.app/blake/";
 const MAX_NOTE = 2000; // the API's caps on one item
 const MAX_ATTACHMENTS = 20;
 
@@ -119,7 +120,7 @@ function plainError(error: string): string {
 }
 
 // ---- New ----------------------------------------------------------------------
-// Only Blake's items can be new on this board. Two keys on the device say what
+// Only what came from the send page can be new on this board. Two keys on the device say what
 // has been seen: when the box was last opened (bucket_seen_at) and the items
 // opened since (bucket_opened, the last 200). Notion keeps a row's time to the
 // minute, so the minute the box was opened still counts, and whatever was on
@@ -161,7 +162,6 @@ const hold = (recent: Recent, id: string, item: BucketItem | null) => recent.set
 
 export type BucketProgress = { at: number; total: number; name: string };
 export type AddResult = { ok: true; failed: string[] } | { ok: false; error: string };
-type AddOptions = { whole?: boolean; done?: Map<File, Uploaded> };
 
 export function useBucket({ open, cached, toast, pushUndo }: {
   open: boolean; // the box is filling the board
@@ -219,7 +219,7 @@ export function useBucket({ open, cached, toast, pushUndo }: {
 
   // Read on mount, then ask every 15 seconds, while the page shows, for the cheap
   // fingerprint of the bucket, and read it again only when that moved, or when
-  // the last read failed. This is what brings Blake's adds in by themselves.
+  // the last read failed. This is what makes a file land by itself.
   useEffect(() => {
     let stopped = false, last: string | null = null;
     const check = async () => {
@@ -256,7 +256,7 @@ export function useBucket({ open, cached, toast, pushUndo }: {
     look(lookedAt(s, itemsRef.current));
   }, [open, look]);
 
-  // a file or a link of one of Blake's items was opened: it is no longer new
+  // a file or a link that came in was opened or dragged out: it is no longer new
   const markOpened = useCallback((id: string) => {
     if (itemsRef.current.find(i => i.id === id)?.by !== "B") return;
     setHeld(h => { if (!h.has(id)) return h; const next = new Set(h); next.delete(id); return next; });
@@ -280,11 +280,10 @@ export function useBucket({ open, cached, toast, pushUndo }: {
     return r.ok;
   }, []);
 
-  // One item from Knox: the files go up one at a time, then the add call names
-  // them. whole: if a file does not go up, nothing is added (the window, where he
-  // can try again); otherwise the rest go in. done keeps what already went up,
-  // so a second try does not send it twice.
-  const run = useCallback(async (note: string, files: File[], links: string[], { whole = false, done = new Map() }: AddOptions): Promise<AddResult> => {
+  // One item from this board: the files go up one at a time, then the add call names
+  // them. If one does not go up, the rest still
+  // go in.
+  const run = useCallback(async (note: string, files: File[], links: string[]): Promise<AddResult> => {
     const total = files.length + links.length;
     if (!note && !total) return { ok: false, error: "Write a note, or add a file or a link." };
     if (total > MAX_ATTACHMENTS) return { ok: false, error: plainError("at most") };
@@ -294,13 +293,11 @@ export function useBucket({ open, cached, toast, pushUndo }: {
     try {
       for (let i = 0; i < files.length; i++) {
         setProgress({ at: i + 1, total, name });
-        const had = done.get(files[i]);
-        if (had) { sent.push(had); continue; }
-        try { const up = await upload(files[i], standin.current); done.set(files[i], up); sent.push(up); }
+        try { sent.push(await upload(files[i], standin.current)); }
         catch { failed.push(files[i].name); }
       }
-      if (failed.length && (whole || (!sent.length && !links.length && !note))) {
-        return { ok: false, error: `Couldn’t upload ${listOf(failed)}, so nothing was added. ${whole ? "Try again, or take it off." : "Try again."}` };
+      if (failed.length && !sent.length && !links.length && !note) {
+        return { ok: false, error: `Couldn’t upload ${listOf(failed)}, so nothing was added. Try again.` };
       }
       setProgress({ at: total, total, name });
       const r = await send({ action: "add", by: "K", note, files: sent, links });
@@ -313,8 +310,8 @@ export function useBucket({ open, cached, toast, pushUndo }: {
     } finally { setProgress(null); }
   }, [pushUndo, takeOut]);
 
-  const add = useCallback((note: string, files: File[], links: string[], opts: AddOptions = {}) => {
-    const job = line.current.then(() => run(note.trim(), files, links, opts));
+  const add = useCallback((note: string, files: File[], links: string[]) => {
+    const job = line.current.then(() => run(note.trim(), files, links));
     line.current = job.catch(() => {});
     return job;
   }, [run]);
@@ -340,61 +337,113 @@ export function useBucket({ open, cached, toast, pushUndo }: {
   const fresh = useMemo(() => new Set(items.filter(i => isNew(i, seen)).map(i => i.id)), [items, seen]);
   const marked = useMemo(() => { const m = new Set(fresh); held.forEach(id => m.add(id)); return m; }, [fresh, held]);
 
-  return useMemo(() => ({ items, state, progress, marked, newCount: fresh.size, add, drop, remove, markOpened }),
-    [items, state, progress, marked, fresh, add, drop, remove, markOpened]);
+  return useMemo(() => ({ items, state, progress, marked, newCount: fresh.size, toast, drop, remove, markOpened }),
+    [items, state, progress, marked, fresh, toast, drop, remove, markOpened]);
 }
 export type Bucket = ReturnType<typeof useBucket>;
 
 const adding = (p: BucketProgress) => (p.total > 1 ? `Adding ${p.at} of ${p.total}` : `Adding ${p.name}`);
 
+// ---- Dragging out ---------------------------------------------------------------
+// In the desktop app a file is handed to the app first, then leaves as a real
+// file. A picture is fetched when the pointer comes over it, anything else when
+// it is pressed, so it is ready by the time the drag starts. The app keeps what
+// it is handed for an hour. In a browser the drag carries the file's address,
+// and Chrome and Edge save it where it is let go.
+const HANDED_MS = 50 * 60 * 1000;
+
+function useFilesOut(toast: (msg: string) => void) {
+  const island = useIsland();
+  const native = !!island?.bucketPut;
+  const handed = useRef(new Map<string, { at: number; there: Promise<void> }>());
+  const hand = useCallback((f: BucketFile): Promise<void> => {
+    const had = handed.current.get(f.id);
+    if (had && Date.now() - had.at < HANDED_MS) return had.there;
+    const there = (async () => {
+      const r = await fetch(f.url).catch(() => null);
+      if (!r?.ok) throw new Error("Couldn’t get that file. Check the connection and try again.");
+      await island!.bucketPut!(f.id, f.name, new Uint8Array(await r.arrayBuffer()));
+    })();
+    handed.current.set(f.id, { at: Date.now(), there });
+    there.catch(() => handed.current.delete(f.id)); // the next try asks again
+    return there;
+  }, [island]);
+  const lift = useLift<BucketFile>(native, async (f) => {
+    let up = false;
+    const onUp = () => { up = true; };
+    window.addEventListener("pointerup", onUp, true);
+    try {
+      await hand(f);
+      if (up) { toast("That file is ready now. Drag it again"); return; }
+      shelfFileOut("bucket");
+      await island!.bucketDrag!(f.id);
+    } catch (e) {
+      shelfFileBack();
+      if (!up) handed.current.delete(f.id);
+      toast(errorText(e));
+    } finally { window.removeEventListener("pointerup", onUp, true); }
+  }, (f) => { hand(f).catch(() => {}); });
+  return { native, hand, lift };
+}
+type FilesOut = ReturnType<typeof useFilesOut>;
+
 // ---- The box ------------------------------------------------------------------
-// A file or a link by its name, opening in a new tab. Opening one of Blake's
-// takes its item's New away.
-function FileLink({ file, className, onOpened }: { file: BucketFile; className: string; onOpened: () => void }) {
-  const href = webUrl(file.url);
+// One file: a picture as itself, anything else by its name. It drags out as a
+// file, and a press opens it in a new tab. A link is only a link.
+function FileOut({ file, out, onOpened }: { file: BucketFile; out: FilesOut; onOpened: () => void }) {
+  const href = webUrl(file.url), pic = file.kind === "image", link = file.kind === "link";
+  const className = pic ? "bk-pic" : "bk-name";
   if (!href) return <span className={className}>{file.name}</span>;
+  const { native, lift } = out;
   return (
     <a
       className={className} href={href} target="_blank" rel="noopener noreferrer"
-      title={file.kind === "link" ? href : file.name}
-      onClick={onOpened} onAuxClick={(e) => { if (e.button === 1) onOpened(); }}
-    >{file.name}</a>
+      title={link ? href : `${file.name}\nDrag it out as a file, or click to open it`}
+      aria-label={pic ? file.name : undefined}
+      data-file={link ? undefined : ""}
+      draggable={link || !native}
+      onDragStart={link || native ? undefined : (e) => {
+        e.dataTransfer.setData("DownloadURL", `application/octet-stream:${file.name.replace(/[\\/:*?"<>|]/g, "_")}:${href}`);
+        e.dataTransfer.effectAllowed = "copy";
+        onOpened();
+      }}
+      onPointerEnter={native && pic ? () => { out.hand(file).catch(() => {}); } : undefined}
+      {...(native && !link ? lift.of(file) : undefined)}
+      onClick={(e) => { if (native && !link && lift.went.current) { e.preventDefault(); return; } onOpened(); }}
+      onAuxClick={(e) => { if (e.button === 1) onOpened(); }}
+    >{pic ? <img src={href} alt="" draggable={false} loading="lazy" /> : file.name}</a>
   );
 }
 
-// One item: who put it in, then what it is (the note, the lone file or link by
-// its name, or the note and its files as chips), how long ago, New, and the key
-// that takes it out. The small box shows four chips of a long run and a key to
-// open the box for the rest.
-function Row({ item, open, now, fresh, onOpened, onRemove, onMore }: {
-  item: BucketItem; open: boolean; now: number; fresh: boolean;
+// One item: its note if it has one, its pictures side by side, its other files
+// and links by name, how long ago, New, and the key that takes it out. The small
+// box shows the first of a long run and a key to open the box for the rest.
+function Row({ item, open, now, fresh, out, onOpened, onRemove, onMore }: {
+  item: BucketItem; open: boolean; now: number; fresh: boolean; out: FilesOut;
   onOpened: (id: string) => void; onRemove: (id: string) => void; onMore: () => void;
 }) {
-  const who = item.by === "K" ? "Knox" : "Blake";
   const note = item.note.trim();
-  const lone = !note && item.files.length === 1 ? item.files[0] : null;
-  const chips = lone ? [] : item.files;
-  const shown = !open && chips.length > 5 ? chips.slice(0, 4) : chips;
-  const more = chips.length - shown.length;
+  const pics = item.files.filter(f => f.kind === "image"), rest = item.files.filter(f => f.kind !== "image");
+  const somePics = open ? pics : pics.slice(0, 6), someRest = open ? rest : rest.slice(0, 5);
+  const more = item.files.length - somePics.length - someRest.length;
   const t = Date.parse(item.created);
   const age = ageOf(t, now);
   const opened = () => onOpened(item.id);
   return (
-    <li className="reveal-row bk-item" data-by={item.by}>
-      {open
-        ? <span className="bk-tag">{who}</span>
-        : <span className="bk-tag" role="img" aria-label={who} title={who}>{who[0]}</span>}
+    <li className="reveal-row bk-item">
       <div className="bk-what">
         {note && <p className="bk-note" title={open ? undefined : note}>{note}</p>}
-        {lone && <FileLink file={lone} className="bk-name" onOpened={opened} />}
-        {shown.length > 0 && (
-          <ul className="bk-chips">
-            {shown.map(f => <li key={f.id}><FileLink file={f} className="bk-chip" onOpened={opened} /></li>)}
-            {more > 0 && (
-              <li><button type="button" className="bk-chip bk-rest" onClick={onMore} aria-label={`${more} more, open the bucket to see them`}>{more} more</button></li>
-            )}
+        {somePics.length > 0 && (
+          <ul className="bk-pics" data-n={Math.min(3, somePics.length)}>
+            {somePics.map(f => <li key={f.id}><FileOut file={f} out={out} onOpened={opened} /></li>)}
           </ul>
         )}
+        {someRest.length > 0 && (
+          <ul className="bk-names">
+            {someRest.map(f => <li key={f.id}><FileOut file={f} out={out} onOpened={opened} /></li>)}
+          </ul>
+        )}
+        {more > 0 && <button type="button" className="bk-rest" onClick={onMore} aria-label={`${more} more, open the bucket to see them`}>{more} more</button>}
       </div>
       <p className="bk-meta">
         <time dateTime={item.created} title={exactly(t)}><span aria-hidden="true">{age.short}</span><span className="vh">{age.words}</span></time>
@@ -413,14 +462,18 @@ function Row({ item, open, now, fresh, onOpened, onRemove, onMore }: {
 // mail, as tall as what is in it. Files or links dropped anywhere on it go in at
 // once, and it marks itself out as soon as a file is dragged over the window.
 // Opened, it fills the board and shows every note whole.
-export const BucketPane = memo(function BucketPane({ open, onToggle, bucket, onOpenAdd }: {
-  open: boolean; onToggle: () => void; bucket: Bucket; onOpenAdd: () => void;
+export const BucketPane = memo(function BucketPane({ open, onToggle, bucket }: {
+  open: boolean; onToggle: () => void; bucket: Bucket;
 }) {
   const now = useNow().getTime();
   const [over, setOver] = useState(false);
-  const invited = useFileDrag() !== null;
-  const { items, state, progress, marked, newCount, drop, remove, markOpened } = bucket;
-  const footText = progress ? adding(progress) : over || invited ? "Share with Blake" : "Drop files or links";
+  const drag = useFileDrag();
+  const invited = drag === "outside" || drag === "shelf";
+  const own = useRef(false); // what is being dragged is already in here
+  const pick = useRef<HTMLInputElement>(null);
+  const { items, state, progress, marked, newCount, toast, drop, remove, markOpened } = bucket;
+  const out = useFilesOut(toast);
+  const footText = progress ? adding(progress) : over || invited ? "Drop it in the bucket" : "Drop files or links";
 
   return (
     <section
@@ -428,9 +481,12 @@ export const BucketPane = memo(function BucketPane({ open, onToggle, bucket, onO
       data-pane="blake"
       data-invite={invited || undefined}
       aria-label="Bucket"
-      onDragOver={(e) => { if (!takes(e.dataTransfer)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; if (!over) setOver(true); }}
+      onDragStart={() => { own.current = true; }}
+      onDragEnd={() => { own.current = false; }}
+      onDragOver={(e) => { if (drag === "bucket" || own.current || !takes(e.dataTransfer)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; if (!over) setOver(true); }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
       onDrop={(e) => {
+        if (drag === "bucket" || own.current) { e.preventDefault(); return; }
         const files = e.dataTransfer.types.includes("Files") ? Array.from(e.dataTransfer.files) : [];
         const links = files.length ? [] : linksFromDrop(e.dataTransfer);
         setOver(false);
@@ -443,7 +499,7 @@ export const BucketPane = memo(function BucketPane({ open, onToggle, bucket, onO
         <h2>Bucket</h2>
         <div className="side">
           {newCount > 0 && (
-            <span className="bk-count" title="Added by Blake since you last looked"><span className="n">{newCount}</span> new</span>
+            <span className="bk-count" title="Came in since you last looked"><span className="n">{newCount}</span> new</span>
           )}
           <ExpandButton name="the bucket" open={open} onToggle={onToggle} />
         </div>
@@ -452,7 +508,7 @@ export const BucketPane = memo(function BucketPane({ open, onToggle, bucket, onO
       {items.length ? (
         <ul className="pane-body bk-list">
           {items.map(it => (
-            <Row key={it.id} item={it} open={open} now={now} fresh={marked.has(it.id)} onOpened={markOpened} onRemove={remove} onMore={onToggle} />
+            <Row key={it.id} item={it} open={open} now={now} fresh={marked.has(it.id)} out={out} onOpened={markOpened} onRemove={remove} onMore={onToggle} />
           ))}
         </ul>
       ) : (
@@ -470,201 +526,21 @@ export const BucketPane = memo(function BucketPane({ open, onToggle, bucket, onO
       )}
 
       <footer className="pane-foot bk-foot">
-        <button type="button" className="btn" onClick={onOpenAdd} aria-haspopup="dialog">
+        <button type="button" className="btn" onClick={() => pick.current?.click()} title="Choose files to put in">
           <Icon name="plus" size={12} /><span>Add</span>
         </button>
+        <input ref={pick} type="file" multiple hidden aria-label="Files for the bucket" onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) drop(files, []); }} />
         <p className={"bk-drop" + (over ? " is-live" : "") + (progress ? " is-busy" : "")} role="status">{footText}</p>
         <a
           className={open ? "btn btn--bare" : "icon-btn"}
-          href={BLAKE_PAGE} target="_blank" rel="noopener noreferrer"
-          aria-label="Blake’s page, opens in a new tab"
-          title={open ? undefined : "Blake’s page"}
+          href={SEND_PAGE} target="_blank" rel="noopener noreferrer"
+          aria-label="The send page, opens in a new tab"
+          title="The page people send files from"
         >
-          {open ? <span>Blake’s page</span> : null}
+          {open ? <span>Send page</span> : null}
           <Icon name="out" size={12} />
         </a>
       </footer>
     </section>
   );
 });
-
-// ---- The add window -------------------------------------------------------------
-// something waiting to go in with the note: a picked file or a pasted link
-type Pending = File | { link: string };
-
-// Escape closes the window wherever the focus has got to, and only the window:
-// it is heard after the board's own key handler has seen that one is open.
-function useEscape(onClose: () => void) {
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close.current(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-}
-
-// A file or a link waiting to go in, with a way to take it off.
-function Chip({ name, url, onRemove }: { name: string; url?: string; onRemove: () => void }) {
-  return (
-    <span className="bk-chip is-queued">
-      {url
-        ? <a className="bk-chip-name" href={url} target="_blank" rel="noopener noreferrer">{name}</a>
-        : <span className="bk-chip-name">{name}</span>}
-      <button type="button" className="icon-btn icon-btn--bare" onClick={onRemove} aria-label={`Take off ${name}`}><Icon name="close" size={12} /></button>
-    </span>
-  );
-}
-
-// Where files and links are added in a window: a button that opens the file
-// picker (the whole screen takes a drop) and a field for a pasted link.
-function AttachBox({ over, linkDraft, onFiles, onLinks, onLinkDraft, onLinkCommit }: {
-  over: boolean; linkDraft: string;
-  onFiles: (list: FileList) => void;
-  onLinks: (links: string[]) => void;
-  onLinkDraft: (value: string) => void;
-  onLinkCommit: () => void;
-}) {
-  const pickRef = useRef<HTMLInputElement | null>(null);
-  return (
-    <>
-      <button type="button" className="bk-pick" onClick={() => pickRef.current?.click()}>
-        {over ? "Drop to add" : "Drop files or links here, or choose files"}
-      </button>
-      <input ref={pickRef} type="file" multiple hidden onChange={e => { if (e.target.files) onFiles(e.target.files); e.target.value = ""; }} />
-      <input
-        className="field"
-        value={linkDraft}
-        onChange={e => onLinkDraft(e.target.value)}
-        onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); onLinkCommit(); } }}
-        onBlur={onLinkCommit}
-        onPaste={e => {
-          // a pasted address goes straight to the list, no Enter needed
-          const t = e.clipboardData.getData("text").trim();
-          if (isWebLink(t)) { e.preventDefault(); onLinks([t]); onLinkDraft(""); }
-        }}
-        placeholder="Paste a link here"
-        aria-label="Paste a link"
-        inputMode="url" autoComplete="off" spellCheck={false}
-      />
-    </>
-  );
-}
-
-// The Add key's window: one line of note, files and links, and the key that
-// puts them in. Enter in the note puts them in too. A note alone is fine.
-export function BucketAddWindow({ bucket, onClose, onNotice }: {
-  bucket: Bucket; onClose: () => void; onNotice: (msg: string) => void;
-}) {
-  const [note, setNote] = useState("");
-  const [queued, setQueued] = useState<Pending[]>([]);
-  const [linkDraft, setLinkDraft] = useState("");
-  const [over, setOver] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const done = useRef(new Map<File, Uploaded>()); // what went up, kept for a second try
-  const here = useRef(true);
-  const boxRef = useRef<HTMLDivElement | null>(null);
-  const noteRef = useRef<HTMLInputElement | null>(null);
-  useEscape(onClose);
-  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
-  // the focus starts in the note, and goes back to what opened the window
-  useEffect(() => {
-    const back = document.activeElement as HTMLElement | null;
-    noteRef.current?.focus();
-    return () => { if (back && document.contains(back)) back.focus(); };
-  }, []);
-
-  // copy the FileList now: it is live, and the picker's value is cleared right
-  // after this, which would empty it before the state updater ever runs
-  const addFiles = (list: FileList | File[]) => { const picked: Pending[] = Array.from(list); setQueued(q => [...q, ...picked]); setError(null); };
-  const addLinks = (links: string[]) => { if (!links.length) return; setQueued(q => [...q, ...links.map(link => ({ link }))]); setError(null); };
-  const commitLink = () => { const l = linkDraft.trim(); if (!isWebLink(l)) return; addLinks([l]); setLinkDraft(""); };
-  const draft = isWebLink(linkDraft.trim()) ? linkDraft.trim() : ""; // typed but not yet in the list
-  const empty = !note.trim() && !queued.length && !draft;
-
-  const submit = async () => {
-    if (busy) return;
-    if (empty) { noteRef.current?.focus(); return; }
-    const files = queued.filter((p): p is File => p instanceof File);
-    const links = queued.filter((p): p is { link: string } => !(p instanceof File)).map(p => p.link);
-    setBusy(true); setError(null);
-    const r = await bucket.add(note, files, draft ? [...links, draft] : links, { whole: true, done: done.current });
-    if (r.ok) { onNotice("Added to the bucket"); if (here.current) onClose(); return; }
-    if (!here.current) { onNotice(r.error); return; } // closed while it ran
-    setBusy(false); setError(r.error);
-  };
-
-  // Tab stays in the window
-  const keepFocus = (e: React.KeyboardEvent) => {
-    if (e.key !== "Tab" || !boxRef.current) return;
-    const keys = Array.from(boxRef.current.querySelectorAll<HTMLElement>("a[href], button:not(:disabled), input:not(:disabled)")).filter(el => el.offsetParent !== null);
-    if (!keys.length) return;
-    const first = keys[0], last = keys[keys.length - 1];
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-  };
-
-  return (
-    <div
-      className="scrim" role="presentation" onClick={onClose}
-      onDragOver={e => { if (!takes(e.dataTransfer)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; if (!over) setOver(true); }}
-      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
-      onDrop={e => {
-        const hasFiles = e.dataTransfer.types.includes("Files");
-        const dropped = hasFiles ? [] : linksFromDrop(e.dataTransfer);
-        setOver(false);
-        if (!hasFiles && !dropped.length) return;
-        e.preventDefault();
-        if (hasFiles) addFiles(e.dataTransfer.files); else addLinks(dropped);
-      }}
-    >
-      <div
-        ref={boxRef}
-        role="dialog" aria-modal="true" aria-labelledby="bk-add-title"
-        className={over ? "win win--narrow bk-win is-over" : "win win--narrow bk-win"}
-        onClick={e => e.stopPropagation()}
-        onKeyDown={keepFocus}
-      >
-        <header className="win-head">
-          <h2 className="win-title" id="bk-add-title">Add to the bucket</h2>
-          <button type="button" className="icon-btn icon-btn--bare" onClick={onClose} aria-label="Close"><Icon name="close" size={14} /></button>
-        </header>
-
-        <div className="win-body">
-          <div className="bk-part">
-            <input
-              ref={noteRef} className="field" value={note} maxLength={MAX_NOTE}
-              onChange={e => { setNote(e.target.value); setError(null); }}
-              onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
-              placeholder="Add a note, or leave it blank" aria-label="Note" autoComplete="off"
-            />
-          </div>
-          <div className="bk-part">
-            {queued.length > 0 && (
-              <ul className="bk-chips">
-                {queued.map((p, i) => (
-                  <li key={`${i}-${p instanceof File ? p.name : p.link}`}>
-                    <Chip
-                      name={p instanceof File ? p.name : shortLink(p.link)}
-                      url={p instanceof File ? undefined : webUrl(p.link) ?? undefined}
-                      onRemove={() => setQueued(q => q.filter((_, j) => j !== i))}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
-            <AttachBox over={over} linkDraft={linkDraft} onFiles={addFiles} onLinks={addLinks} onLinkDraft={setLinkDraft} onLinkCommit={commitLink} />
-          </div>
-        </div>
-
-        <footer className="win-foot">
-          {error ? <p className="win-err" role="alert">{error}</p> : null}
-          <button type="button" className="btn btn--primary" onClick={submit} disabled={busy || empty} aria-busy={busy || undefined}>
-            {busy ? (bucket.progress ? adding(bucket.progress) : "Adding") : "Add to bucket"}
-          </button>
-        </footer>
-      </div>
-    </div>
-  );
-}

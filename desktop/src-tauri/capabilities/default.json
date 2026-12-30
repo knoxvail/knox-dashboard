@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The page in the main window comes from the hosted site, and Tauri counts the frontendDist and devUrl addresses as the app's own pages, so every permission here is handed to that site. It gets what it needs to stand in for the title bar (drop it, show the window, minimize, maximize, close, drag), and the app's own commands for the top bar tools, each named: the clipboard history (list, copy back, pin, remove, clear, drag a picture out as a file), grab text, the shelf (list, save a dropped file, open, show in Explorer, move to the Recycle Bin, drag out). Those commands take ids, never paths, reach only the clipboard history, the shelf folder and the newest few downloads, and refuse to open programs from the shelf. Nothing else: no file system, shell or clipboard plugin, no other windows.",
+  "description": "The page in the main window comes from the hosted site, and Tauri counts the frontendDist and devUrl addresses as the app's own pages, so every permission here is handed to that site. It gets what it needs to stand in for the title bar (drop it, show the window, minimize, maximize, close, drag), and the app's own commands for the top bar tools, each named: the clipboard history (list, copy back, pin, remove, clear, drag a picture out as a file), grab text, the shelf (list, save a dropped file, open, show in Explorer, move to the Recycle Bin, drag out) and the bucket's files (take one from the page, drag it out). Those commands take ids, never paths, reach only the clipboard history, the shelf folder and the newest few downloads, and refuse to open programs from the shelf. Nothing else: no file system, shell or clipboard plugin, no other windows.",
   "windows": ["main"],
   "permissions": [
     "core:window:allow-set-decorations",
@@ -26,6 +26,8 @@
     "allow-shelf-open",
     "allow-shelf-show",
     "allow-shelf-remove",
-    "allow-shelf-drag"
+    "allow-shelf-drag",
+    "allow-bucket-put",
+    "allow-bucket-drag"
   ]
 }

@@ -10,7 +10,7 @@ import { MailPane, type MailState } from "./_board/mail";
 import { CalendarPane, eventNote, useCalendar, type CalEvent } from "./_board/calendar";
 import { MapStage } from "./_board/map";
 import { ActionPlanModal, ClientNoteModal, ProjectModal, serializeLinks } from "./_board/windows";
-import { BucketAddWindow, BucketPane, useBucket } from "./_board/bucket";
+import { BucketPane, useBucket } from "./_board/bucket";
 import { keyClick } from "./_board/sound";
 import { MusicPane, StripPlayer, useSpotify } from "./_board/music";
 import { WindowKeys } from "./_board/frame";
@@ -326,7 +326,6 @@ function Dashboard() {
   const [clients, setClients] = useState<Task[]>([]);
   const [actions, setActions] = useState<ActionItem[]>(() => cached?.actions ?? []);
   const [goals, setGoals] = useState<Goal[]>(() => cached?.goals ?? []);
-  const [bucketAddOpen, setBucketAddOpen] = useState(false); // the bucket's Add window
   const [openActionId, setOpenActionId] = useState<string | null>(null);
   const [verse, setVerse] = useState<Verse | null>(null);
   const [allVerses, setAllVerses] = useState<Verse[]>([]);
@@ -372,11 +371,10 @@ function Dashboard() {
     return () => { undoStack.current = undoStack.current.filter(s => s !== step); };
   }, []);
 
-  // The bucket Knox and Blake share: its list, New, adds and removes. It reads
+  // The bucket, where files land: its list, New, adds and removes. It reads
   // on its own, apart from the board, and keeps its own part of the cache.
   const bucket = useBucket({ open: openPane === "blake", cached: cached?.bucket, toast, pushUndo });
   const toggleBucket = useCallback(() => setOpenPane(cur => (cur === "blake" ? null : "blake")), []);
-  const openBucketAdd = useCallback(() => setBucketAddOpen(true), []);
 
   // Census: while the board is open, pull the newest Health Center report out
   // of the Triad inbox and log its daily totals (a few seconds after load,
@@ -764,7 +762,7 @@ function Dashboard() {
 
   // modal state mirrored into a ref so the once-registered key listeners see it
   const modalOpenRef = useRef(false);
-  modalOpenRef.current = !!(openProjectId || openClientId || openActionId || bucketAddOpen);
+  modalOpenRef.current = !!(openProjectId || openClientId || openActionId);
 
   // Alt and a digit opens a box, in the order the selector lists them. Alt
   // and 0 puts the board back, and so does Escape when no window is open.
@@ -1747,7 +1745,7 @@ function Dashboard() {
             tall as what is in it, then the mail with the rest of the column. */}
         <CalendarPane open={openPane === "calendar"} onToggle={() => togglePane("calendar")} cal={calendar} onMakeTask={makeTaskFromEvent} />
 
-        <BucketPane open={openPane === "blake"} onToggle={toggleBucket} bucket={bucket} onOpenAdd={openBucketAdd} />
+        <BucketPane open={openPane === "blake"} onToggle={toggleBucket} bucket={bucket} />
 
         {/* Mail: the inbox as a short list; opened, it is read and answered here. */}
         <MailPane
@@ -1860,9 +1858,6 @@ function Dashboard() {
         />
       )}
 
-      {bucketAddOpen && (
-        <BucketAddWindow bucket={bucket} onClose={() => setBucketAddOpen(false)} onNotice={toast} />
-      )}
 
       {/* transient status toasts — sync failures and merge undo */}
       {toasts.length > 0 && (

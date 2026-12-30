@@ -32,6 +32,8 @@ const COMMANDS: &[&str] = &[
   "shelf_show",
   "shelf_remove",
   "shelf_drag",
+  "bucket_put",
+  "bucket_drag",
 ];
 
 fn main() {

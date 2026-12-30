@@ -7,7 +7,8 @@
 // download file names, sizes and thumbnails. Nothing here sends anything over
 // the network, and nothing here logs content or file names. The clipboard
 // history is kept only on this computer, encrypted for the Windows account
-// (store.rs). A screenshot dragged out is a plain file for a while (outbox.rs).
+// (store.rs). A screenshot, or a file of the bucket's,
+// dragged out is a plain file for a while (outbox.rs).
 
 mod clipboard;
 mod grab;
@@ -18,6 +19,7 @@ mod shelf;
 mod store;
 mod win;
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -34,7 +36,7 @@ use tauri::{AppHandle, Manager, Runtime, State, Webview};
 use clipboard::{Captured, Clipboard, Write};
 use grab::Grab;
 use history::{History, Item, Kind};
-use outbox::Outbox;
+use outbox::{Outbox, png_name};
 use shelf::{Entry, Shelf};
 use store::Store;
 
@@ -62,6 +64,8 @@ struct Core {
   shelf: Shelf,
   store: Store,
   outbox: Outbox,
+  /// The bucket's files the page has handed over, to be dragged out.
+  bucket: Outbox,
 }
 
 fn now() -> u64 {
@@ -121,6 +125,7 @@ impl Core {
   fn tidy_out(&self) {
     let live: HashSet<String> = self.history().items.iter().map(|item| item.id.clone()).collect();
     self.outbox.tidy(&live, SystemTime::now());
+    self.bucket.expire(SystemTime::now());
   }
 
   // Whether this picture is one just snipped for grab text, arriving again.
@@ -152,6 +157,7 @@ pub fn start<R: Runtime>(app: &tauri::App<R>) {
     shelf: Shelf::from_env(),
     store: Store::new(data.join("clip")),
     outbox: Outbox::new(data.join("out")),
+    bucket: Outbox::new(data.join("bucket")),
     snipped: Mutex::new(None),
   });
   let worker = core.clone();
@@ -319,7 +325,7 @@ fn shelf_item(shelf: &Shelf, entry: &Entry) -> ShelfItem {
 async fn island_hello(webview: Webview, state: State<'_, Island>) -> Result<Hello, String> {
   own_page(&webview)?;
   let _ = &state.0;
-  Ok(Hello { version: 2 })
+  Ok(Hello { version: 3 })
 }
 
 #[tauri::command]
@@ -435,7 +441,7 @@ async fn clip_drag(app: AppHandle, webview: Webview, state: State<'_, Island>, i
     let png = item.data.clone().ok_or("Only a small preview of that picture is kept, so it can't be dragged out.")?;
     (png, item.thumb.clone())
   };
-  let path = core.outbox.put(&id, &name, &png).map_err(|_| "That picture couldn't be saved for the drag.")?;
+  let path = core.outbox.put(&id, &png_name(&name), &png).map_err(|_| "That picture couldn't be saved for the drag.")?;
   drag_file(&app, &webview, path, thumb.map(|t| t.to_vec()).unwrap_or_default())
 }
 
@@ -486,29 +492,58 @@ fn percent_decode(text: &str) -> Option<String> {
   String::from_utf8(out).ok()
 }
 
-#[tauri::command]
-async fn shelf_save(webview: Webview, state: State<'_, Island>, request: Request<'_>) -> Result<ShelfItem, String> {
-  own_page(&webview)?;
-  // Raw bytes, as the page sends them. If Tauri ever falls back from its
-  // custom protocol to postMessage, the same bytes come as a JSON array.
-  let fallback: Vec<u8>;
-  let bytes: &[u8] = match request.body() {
-    InvokeBody::Raw(bytes) => bytes,
+// The bytes and the name of a file the page hands over: raw bytes, the name in a
+// header. If Tauri ever falls back from its custom protocol to postMessage, the
+// same bytes come as a JSON array.
+fn sent_file<'a>(request: &'a Request<'_>) -> Result<(Cow<'a, [u8]>, String), String> {
+  let bytes: Cow<'a, [u8]> = match request.body() {
+    InvokeBody::Raw(bytes) => Cow::Borrowed(bytes),
     InvokeBody::Json(serde_json::Value::Array(values)) => {
-      fallback = values.iter().map(|v| v.as_u64().filter(|n| *n <= 255).map(|n| n as u8)).collect::<Option<Vec<u8>>>().ok_or("The file has to be sent as raw bytes.")?;
-      &fallback
+      Cow::Owned(values.iter().map(|v| v.as_u64().filter(|n| *n <= 255).map(|n| n as u8)).collect::<Option<Vec<u8>>>().ok_or("The file has to be sent as raw bytes.")?)
     }
     _ => return Err("The file has to be sent as raw bytes.".into()),
   };
-  let name = request
-    .headers()
-    .get("x-name")
-    .and_then(|value| value.to_str().ok())
-    .and_then(percent_decode)
-    .ok_or("The file needs a name.")?;
+  let name = header(request, "x-name").ok_or("The file needs a name.")?;
+  Ok((bytes, name))
+}
+
+fn header(request: &Request<'_>, name: &str) -> Option<String> {
+  request.headers().get(name).and_then(|value| value.to_str().ok()).and_then(percent_decode)
+}
+
+#[tauri::command]
+async fn shelf_save(webview: Webview, state: State<'_, Island>, request: Request<'_>) -> Result<ShelfItem, String> {
+  own_page(&webview)?;
+  let (bytes, name) = sent_file(&request)?;
   let shelf = &state.0.shelf;
-  let entry = shelf.save(&name, bytes)?;
+  let entry = shelf.save(&name, &bytes)?;
   Ok(shelf_item(shelf, &entry))
+}
+
+/// Takes one of the bucket's files from the page, ready to be dragged out. It
+/// came off the web, so it is marked that way, as a browser marks a download.
+#[tauri::command]
+async fn bucket_put(webview: Webview, state: State<'_, Island>, request: Request<'_>) -> Result<(), String> {
+  own_page(&webview)?;
+  let (bytes, name) = sent_file(&request)?;
+  let id = header(&request, "x-id").filter(|id| !id.is_empty()).ok_or("The file needs an id.")?;
+  if bytes.len() > shelf::MAX_UPLOAD {
+    return Err("That file is over 500 MB, too big to drag out.".into());
+  }
+  let path = state.0.bucket.put(&id, &name, &bytes).map_err(|_| "That file couldn't be saved for the drag.")?;
+  let mut mark = path.into_os_string();
+  mark.push(":Zone.Identifier");
+  let _ = std::fs::write(mark, "[ZoneTransfer]\r\nZoneId=3\r\n");
+  Ok(())
+}
+
+/// Drags out a file handed over by bucket_put.
+#[tauri::command]
+async fn bucket_drag(app: AppHandle, webview: Webview, state: State<'_, Island>, id: String) -> Result<(), String> {
+  own_page(&webview)?;
+  let path = state.0.bucket.ready(&id).ok_or("That file isn't ready yet. Try again.")?;
+  let picture = imaging::decode_file(&path).and_then(|image| imaging::thumbnail_png(&image)).or_else(|| win::shell_icon_png(&path, 64)).unwrap_or_default();
+  drag_file(&app, &webview, path, picture)
 }
 
 #[tauri::command]
@@ -596,6 +631,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
     shelf_show,
     shelf_remove,
     shelf_drag,
+    bucket_put,
+    bucket_drag,
   ]
 }
 
