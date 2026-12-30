@@ -3,14 +3,14 @@
 import { useEffect, useState, useRef, memo } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./kit";
-import type { Task, Project, ActionItem, Goal, BucketItem } from "./kit";
+import type { Task, Project, ActionItem, BucketItem } from "./kit";
 
 // A compact live snapshot of the board that rides along with every ask-box
 // question, so answers know what's actually on the plate right now. Same
 // Notion state the morning Cowork run works from, read at ask time.
 export function buildBoardDigest(args: {
   actions: ActionItem[]; shortTerm: Project[]; longTerm: Project[];
-  clients: Task[]; goals: Goal[]; brief: string; bucket?: BucketItem[];
+  clients: Task[]; brief: string; bucket?: BucketItem[];
 }): string {
   const t = (s: string, n = 90) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
   const lines: string[] = [];
@@ -30,10 +30,6 @@ export function buildBoardDigest(args: {
     });
   }
   if (args.clients.length) lines.push("CLIENTS: " + args.clients.slice(0, 10).map(c => t(c.title, 50)).join("; "));
-  if (args.goals.length) {
-    lines.push("BIG GOALS:");
-    args.goals.forEach(g => lines.push(`- ${t(g.title, 60)}${g.finish ? `, done when: ${t(g.finish, 140)}` : ""}${g.notes ? ` (${t(g.notes, 110)})` : ""}`));
-  }
   if (args.brief) lines.push("HOW IT FITS TOGETHER: " + t(args.brief, 400));
   const fromBlake = (args.bucket || []).filter(b => b.by === "B").slice(0, 10)
     .map(b => t((b.note || b.files.map(f => f.name).join(", ")).replace(/\s+/g, " ").trim(), 60))

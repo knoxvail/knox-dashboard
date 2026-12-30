@@ -98,6 +98,10 @@ async function fetchPlan(token: string, pageId: string): Promise<string> {
   return lines.join("\n");
 }
 
+// The routine still opens some notes with a score ("Holding at 99, which ...").
+// That sentence is left out; the rest of the note is shown as it was written.
+const unscored = (note: string) => note.trim().replace(/^(?:(?:Holding|Staying) at|(?:Moving|Moved)(?: from)? \d{1,3} to) \d{1,3}\b[^.\n]*\.\s+/, "");
+
 export async function GET() {
   const token = process.env.NOTION_TOKEN;
   const dbId = process.env.NOTION_DB_ID;
@@ -135,15 +139,12 @@ export async function GET() {
     const data = { results: allResults };
 
     const shortTerm: { id: string; title: string; priority: boolean; order: number | null; notes: string; links: string; under: string }[] = [];
-    const longTerm: { id: string; title: string; priority: boolean; order: number | null; notes: string; links: string; under: string }[] = [];
+    const longTerm: { id: string; title: string; priority: boolean; order: number | null; notes: string; links: string; under: string; goal?: true }[] = [];
     const clients: { id: string; title: string; order: number | null; notes: string; rating: number | null }[] = [];
     // today's action items, written by the Cowork routine (Type = "Action").
     // `status` is carried so a finished item can be un-finished back to where it
     // was, and `done` is what makes it render crossed off instead of disappearing.
     const actionPages: { id: string; title: string; order: number | null; notes: string; links: string; scratch: string; status: string; done: boolean; under: string; priority: boolean }[] = [];
-    // big goals (Type = "Goal"): Notes is the morning routine's word on how each
-    // is going, and Scratch is Knox's own line for what finished means
-    const goals: { id: string; title: string; order: number | null; notes: string; finish: string; under: string; priority: boolean }[] = [];
     // the daily one-liner on how everything fits together (Type = "Brief"),
     // rewritten by the morning routine; the banner renders it verbatim
     let brief = "";
@@ -185,11 +186,6 @@ export async function GET() {
         actionPages.push({ id: page.id, title, order, notes, links, scratch, status: actionStatus, done: actionStatus === "Complete", under: placedUnder(scratch), priority });
         return;
       }
-      if (typeProp?.select?.name === "Goal") {
-        const scratch = textOf((page.properties as any)["Scratch"]);
-        goals.push({ id: page.id, title, order, notes, finish: unplaced(scratch), under: placedUnder(scratch), priority });
-        return;
-      }
       if (typeProp?.select?.name === "Brief") {
         if (!brief) brief = notes; // one Brief row; first wins if there are strays
         return;
@@ -200,7 +196,12 @@ export async function GET() {
 
       const under = placedUnder(textOf((page.properties as any)["Scratch"]));
       if (status === "Short Term") shortTerm.push({ id: page.id, title, priority, order, notes, links, under });
-      else if (status === "Long Term") longTerm.push({ id: page.id, title, priority, order, notes, links, under });
+      // Type = "Goal" is the morning routine's mark, and it writes the Notes on those.
+      // Here they are things like the rest, without the score it opens the note with.
+      else if (status === "Long Term") {
+        if (typeProp?.select?.name === "Goal") longTerm.push({ id: page.id, title, priority, order, notes: unscored(notes), links, under, goal: true });
+        else longTerm.push({ id: page.id, title, priority, order, notes, links, under });
+      }
     });
 
     // enrich Short Term and Long Term with their checklists (child to_do blocks)
@@ -214,7 +215,7 @@ export async function GET() {
     ]);
 
 
-    return NextResponse.json({ shortTerm: shortTermFull, longTerm: longTermFull, clients, actions, goals: goals.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity)), brief });
+    return NextResponse.json({ shortTerm: shortTermFull, longTerm: longTermFull, clients, actions, brief });
   } catch {
     return NextResponse.json({ error: "Could not read the board" }, { status: 500 });
   }
@@ -700,7 +701,7 @@ export async function POST(request: Request) {
     }
 
     // Knox's own words on a row, in the Scratch property: his notes on a Today
-    // item, or what finished means for a goal. The routine's Notes stay as they are.
+    // item. The routine's Notes stay as they are.
     if (action === "setScratch") {
       if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
       if (typeof body.scratch !== "string") return NextResponse.json({ error: "Invalid scratch" }, { status: 400 });
@@ -713,19 +714,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true });
     }
 
-    // Put a row inside a goal or a project by hand, in none, or (an empty name)
-    // back to the map's guess. Only that one line of its Scratch changes. And the
-    // other way round: setFinish changes a goal's words and leaves that line.
-    if (action === "placeUnder" || action === "setFinish") {
-      const placing = action === "placeUnder";
+    // Put a row inside another by hand, or in none. Only that one line of its
+    // Scratch changes. The line opens with "Goal:" from when only goals held things.
+    if (action === "placeUnder") {
       if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
-      if (typeof (placing ? body.goal : body.finish) !== "string") return NextResponse.json({ error: "Invalid goal" }, { status: 400 });
+      if (typeof body.goal !== "string") return NextResponse.json({ error: "Invalid goal" }, { status: 400 });
       const H = { Authorization: `Bearer ${token}`, "Notion-Version": "2022-06-28", "Content-Type": "application/json" };
       const was = await fetch(`https://api.notion.com/v1/pages/${id}`, { headers: H, cache: "no-store" });
       if (!was.ok) return NextResponse.json({ error: await was.json() }, { status: was.status });
       const had = textOf((await was.json()).properties?.Scratch);
-      const rest = placing ? unplaced(had) : unplaced(body.finish);
-      const goal = placing ? body.goal.trim().replace(/\s+/g, " ") : placedUnder(had);
+      const rest = unplaced(had);
+      const goal = body.goal.trim().replace(/\s+/g, " ");
       const scratch = [goal && `Goal: ${goal}`, rest].filter(Boolean).join("\n");
       const notionRes = await fetch(`https://api.notion.com/v1/pages/${id}`, {
         method: "PATCH", headers: H, body: JSON.stringify({ properties: { Scratch: { rich_text: inPieces(scratch) } } }),

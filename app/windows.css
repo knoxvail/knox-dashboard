@@ -40,6 +40,15 @@
 .proj-body { flex: 1; display: flex; min-height: 0; }
 .proj-page { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .proj-side { display: flex; flex-direction: column; flex-shrink: 0; width: clamp(20rem, 24vw, 25rem); min-height: 0; border-left: 1px solid var(--glass-rim); }
+/* what is inside the open thing, each a way in; and the way back out, before its name */
+.proj-inside { flex-shrink: 0; display: flex; flex-direction: column; max-height: 45%; border-bottom: 1px solid var(--glass-rim); }
+.proj-inside .win-list { overflow-y: auto; display: grid; gap: var(--space-3xs); padding: var(--space-xs); }
+.proj-thing { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); min-height: 40px; padding: var(--space-2xs) var(--space-xs); border: 1px solid var(--rim-item); background: var(--fill-item); color: var(--color-ink); font: 400 var(--text-md)/1.35 var(--font-body); text-align: left; cursor: pointer; }
+.proj-thing span { min-width: 0; overflow-wrap: anywhere; }
+.proj-thing:hover { background: var(--color-wash-2); }
+.proj-thing svg { flex-shrink: 0; color: var(--color-muted); }
+.proj-up { flex: 0 1 auto; min-width: 0; max-width: 40%; }
+.proj-up span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proj-list { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 
 /* The head of a section in the side column: its name, then its count set as a

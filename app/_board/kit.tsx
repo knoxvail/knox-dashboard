@@ -10,17 +10,23 @@ export type Task = { id: string; title: string; order?: number | null; notes?: s
 // priority, on anything here: high priority, by Knox's mark. Its dot glows on the
 // map, and in the queue it is what holds a row at the top.
 export type ChecklistItem = { id: string; text: string; checked: boolean; priority?: boolean }; // id = Notion BLOCK id
-// under: what Knox put it inside (a goal's name, or a project's with " #" and its id),
-// "none", or nothing while the map is guessing
-export type Project = { id: string; title: string; items: ChecklistItem[]; priority?: boolean; order?: number | null; notes?: string; links?: string; under?: string }; // id = Notion PAGE id
+// under: what Knox put it inside, as its name with " #" and its id, or "none".
+// goal: its Notion row still has Type = "Goal", which the morning routine looks
+// for. On the board it is a thing like any other.
+export type Project = { id: string; title: string; items: ChecklistItem[]; priority?: boolean; order?: number | null; notes?: string; links?: string; under?: string; goal?: boolean }; // id = Notion PAGE id
 export type SavedLink = { label: string; url: string };
 // An action item written by the Cowork routine: a headline, a one-line why, and
 // a full plan (its Notion page body) rendered in the same notes format.
 export type ActionItem = { id: string; title: string; notes?: string; plan?: string; links?: string; scratch?: string; order?: number | null; done?: boolean; status?: string; under?: string; priority?: boolean };
-// A big goal (Notion row, Type = "Goal"). Notes is the morning routine's word on
-// how it is going; `finish` is what done means, and only Knox writes that. No
-// goal carries a score: nobody else can say how far along it is.
-export type Goal = { id: string; title: string; notes?: string; finish?: string; under?: string; order?: number | null; priority?: boolean };
+// Everything on the map is a thing, and a thing can go inside any other, like
+// folders. Which one this is inside: the id in its line, or in an older line the
+// name alone. Nothing is ever placed by guessing. null: it stands on its own.
+const plain = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+export function holderOf(under: string | undefined, things: { id: string; title: string }[]): string | null {
+  if (!under || plain(under) === "none") return null;
+  const id = / #(\S+)$/.exec(under)?.[1];
+  return (things.find(t => t.id === id) ?? things.find(t => plain(t.title) === plain(under)))?.id ?? null;
+}
 // The bucket (/api/blake): files, links and short notes put in here or on the
 // page people send from. `by` says which, for New: K from this board, B from there.
 // `note` is "" when there is none; a note on its own has no files.
@@ -177,14 +183,14 @@ export const inkAlpha = (color: string, a: number) => color.replace(/\)\s*$/, ` 
 export const Star = () => <span className="star" role="img" aria-label="High priority" title="High priority"><Icon name="star" size={13} /></span>;
 
 // ---- Obsidian ---------------------------------------------------------------
-// Each goal and project has a note in the vault, written there by the vault's
+// Each thing has a note in the vault, written there by the vault's
 // own tools/board.mjs. The board only links to it. The file-name rule below is
 // that script's rule too: change one, change the other.
 export const VAULT_DEFAULT = "vault";
 export const noteName = (title: string) =>
   title.replace(/[\\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80).replace(/[. ]+$/, "") || "Untitled";
-export const noteUrl = (vault: string, folder: "Goals" | "Projects", title: string) =>
-  `obsidian://open?vault=${encodeURIComponent(vault)}&file=${encodeURIComponent(`Board/${folder}/${noteName(title)}`)}`;
+export const noteUrl = (vault: string, { title, goal }: Project) =>
+  `obsidian://open?vault=${encodeURIComponent(vault)}&file=${encodeURIComponent(`Board/${goal ? "Goals" : "Projects"}/${noteName(title)}`)}`;
 // Links into the vault only make sense where the vault is: the desktop app and
 // a board run on this computer. Anywhere else they stay hidden unless the
 // device has been told otherwise (localStorage knox_vault holds the name).
@@ -202,7 +208,7 @@ export function readVault(): string {
 // and the fresh rows replace it when they land. The bucket reads apart from the
 // rest, so each writes its own part and keeps what the other last wrote.
 const CACHE_KEY = "knox_board_v1";
-export type BoardCache = { shortTerm?: Project[]; longTerm?: Project[]; actions?: ActionItem[]; goals?: Goal[]; bucket?: BucketItem[] };
+export type BoardCache = { shortTerm?: Project[]; longTerm?: Project[]; actions?: ActionItem[]; bucket?: BucketItem[] };
 export function readBoardCache(): BoardCache | null {
   try {
     const raw = localStorage.getItem(CACHE_KEY);

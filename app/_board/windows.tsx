@@ -455,8 +455,11 @@ export function LinksCard({ links, onChange }: { links: SavedLink[]; onChange: (
 
 // Click-to-open editor for a project's checklist. Portalled to document.body so
 // the panel's overflow/backdrop-filter stacking context can't clip it.
-export function ProjectModal({ project, list, onClose, onAddItem, onDeleteItem, onToggleItem, onEditItem, onEditTitle, onArchive, onMove, onReorderItems, onExtractItem, onSaveNotes, onSaveLinks }: {
+export function ProjectModal({ project, holder, inside, onOpenThing, list, onClose, onAddItem, onDeleteItem, onToggleItem, onEditItem, onEditTitle, onArchive, onMove, onReorderItems, onExtractItem, onSaveNotes, onSaveLinks }: {
   project: Project;
+  holder: Project | null; // what it is inside
+  inside: Project[];      // what is inside it, past the checklist
+  onOpenThing: (id: string) => void;
   list: "Short Term" | "Long Term" | null; // which list the project is in (for the Move control)
   onClose: () => void;
   onToggleItem: (projectId: string, itemId: string, checked: boolean) => void;
@@ -575,8 +578,9 @@ export function ProjectModal({ project, list, onClose, onAddItem, onDeleteItem, 
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={onDialogKeyDown} className="win win--full">
         {/* head: the name (click it to rename), focus, close */}
         <div className="win-head">
+          {holder && <button type="button" className="btn btn--bare proj-up" title={`Open ${holder.title}, which this is inside`} onClick={() => onOpenThing(holder.id)}><span>{holder.title}</span><Icon name="right" size={12} /></button>}
           {editingTitle ? (
-            <input autoFocus className="field proj-name-field" aria-label="Project name" value={titleValue} onChange={(e) => setTitleValue(e.target.value)}
+            <input autoFocus className="field proj-name-field" aria-label="Name" value={titleValue} onChange={(e) => setTitleValue(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") { nameBack.current = true; submitTitle(); }
                 if (e.key === "Escape") { e.stopPropagation(); nameBack.current = true; setTitleValue(project.title); setEditingTitle(false); }
@@ -604,12 +608,20 @@ export function ProjectModal({ project, list, onClose, onAddItem, onDeleteItem, 
 
           {!focus && (
             <div className="proj-side">
+              {inside.length > 0 && (
+                <section className="proj-inside" aria-label="Inside it">
+                  <div className="proj-list-head"><h3>Inside</h3><span className="proj-count">{inside.length}</span></div>
+                  <div className="win-list">
+                    {inside.map(p => <button key={p.id} type="button" className="proj-thing" onClick={() => onOpenThing(p.id)}><span>{p.title}</span><Icon name="right" size={13} /></button>)}
+                  </div>
+                </section>
+              )}
               <aside ref={asideRef} className="proj-list">
                 <div className="proj-list-head">
                   <h3>Checklist</h3>
                   <span className="proj-list-side">
                     <button type="button" className={copied ? "btn btn--bare proj-copy is-done" : "btn btn--bare proj-copy"} onClick={copyAll}
-                      aria-label={copied ? "Copied the checklist" : "Copy the checklist"} title="Copies the project name and every step">
+                      aria-label={copied ? "Copied the checklist" : "Copy the checklist"} title="Copies the name and every step">
                       {copied ? <>Copied<CheckIcon size={11} /></> : "Copy"}
                     </button>
                     {total > 0 && <span className="proj-count" title="Steps checked">{done}/{total}</span>}
@@ -698,7 +710,7 @@ export function ProjectModal({ project, list, onClose, onAddItem, onDeleteItem, 
 
                 <div className="proj-add">
                   <input ref={addRef} className="field" value={newItem} onChange={(e) => setNewItem(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") submitItem(); }}
-                    placeholder={isTemp ? "Saving the project" : "Add a step"} aria-label="Add a step" disabled={isTemp} />
+                    placeholder={isTemp ? "Saving it" : "Add a step"} aria-label="Add a step" disabled={isTemp} />
                   <button type="button" className="btn" onClick={submitItem} disabled={isTemp}>Add</button>
                 </div>
               </aside>
@@ -708,11 +720,11 @@ export function ProjectModal({ project, list, onClose, onAddItem, onDeleteItem, 
               <div className="proj-acts">
                 {list && !isTemp && (
                   <button type="button" className="btn" onClick={() => { onMove(project.id, list === "Short Term" ? "Long Term" : "Short Term"); onClose(); }}
-                    title={list === "Short Term" ? "Takes it out of the queue. It stays on the map as a project" : "Puts it in the queue"}>
-                    {list === "Short Term" ? "Keep as a project" : "Send to the queue"}
+                    title={list === "Short Term" ? "Takes it out of the queue. It stays on the map" : "Puts it in the queue"}>
+                    {list === "Short Term" ? "Keep on the map" : "Send to the queue"}
                   </button>
                 )}
-                <button type="button" className="btn proj-finish" onClick={() => onArchive(project.id)} title="Marks it finished and takes it off the board">Finish project</button>
+                <button type="button" className="btn proj-finish" onClick={() => onArchive(project.id)} title="Marks it finished and takes it off the board">Finish</button>
               </div>
             </div>
           )}

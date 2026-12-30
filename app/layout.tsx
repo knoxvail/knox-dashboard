@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Dashboard",
-  description: "One screen for the day: today's six, the queue, the map of goals and projects, and what is coming in.",
+  description: "One screen for the day: today's six, the queue, the map, and what is coming in.",
 };
 
 // Render on every request (server-rendered, not statically prerendered/cached)
