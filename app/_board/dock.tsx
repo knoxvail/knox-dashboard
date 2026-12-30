@@ -1,26 +1,29 @@
 "use client";
 
-// The dock: the keys at the left of the deck. Tools has the background sound,
-// the key clicks and the colour. The other four belong to the desktop app and
-// show only there:
+// The dock, at the left of the deck. It belongs to the desktop app: in a browser
+// it stays empty and out of the way.
 //
-//   Copied     the last things copied, on any window. Pressing one copies it again
-//   Clean      takes the line breaks a PDF leaves out of the newest copied text
-//   Grab text  copies the words in a piece of the screen
-//   Shelf      files kept at hand, to drag out where they are wanted
+//   Screenshots  the last three pictures copied. Drag one out and it is a file,
+//                press it to copy it again, right-click it to pin or remove it
+//   Shelf        everything kept at hand, in one tray: the screenshots, files,
+//                and the last things copied
+//   Grab text    copies the words in a piece of the screen
 //
-// Tools, Copied and Shelf open one tray, straight down from the dock and as
-// wide as it is. The key again, a press anywhere else, or Escape closes it. A
-// file dragged in from another window opens the tray by itself, as a place to
-// drop it. Every call to the app goes through island.ts.
+// The tray drops straight down from the dock and is as wide as it is. The key
+// again, a press anywhere else, or Escape closes it. A file dragged in from
+// another window opens it by itself, as a place to drop it. Every call to the
+// app goes through island.ts.
+//
+// The sound, the key clicks and the colour have one key at the end of the foot
+// (FootKey), whose tray stands on the foot.
 //
 // The deck is the window's title bar (data-tauri-drag-region="deep"), and
 // Tauri's drag script leaves buttons alone, so a press here never moves the
-// window. The tray is drawn in document.body, outside the deck.
+// window. A tray is drawn in document.body, outside the deck.
 
 import "../dock.css";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ButtonHTMLAttributes, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from "react";
+import type { CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { hasFiles, shelfFileBack, shelfFileOut, useFileDrag } from "./filedrag";
 import { errorText, useClipList, useIsland, useIslandRev, useShelfList } from "./island";
@@ -30,22 +33,30 @@ import { useSound } from "./sound";
 import type { SoundDesk } from "./sound";
 
 const COPIED_MS = 1100; // a row reads "Copied" this long
-const CLEAN_MS = 1600; // what Clean did, on its key
 const GRAB_MS = 2600; // what Grab text found, on its key
-const FRESH_MS = 5000; // Copied stays lit this long after a copy
+const FRESH_MS = 5000; // what was just copied stays lit this long
 const NOTE_MS = 5000; // something that went wrong
 const ASK_MS = 6000; // Clear waits this long for the second press
 const GRAB_WAIT_MS = 65_000; // the app gives a grab 60 s
 const OWN_MS = 60_000; // a shelf file let go over the shelf within this is the one just dragged off it
 const MAX_FILE = 500 * 1024 * 1024; // the app takes nothing bigger onto the shelf
 
-type Panel = "tools" | "clips" | "shelf";
-type View = Panel | "drop";
+const IN_BAR = 3; // screenshots on the dock itself
+const SHOTS = 5; // in the tray, before "more"
+const ROWS = 6; // copied text in the tray, before "more"
+
 type Say = (text: string) => void;
 
 // ---- Small helpers ------------------------------------------------------------
 
-const clipLabel = (c: ClipItem) => (c.kind === "image" ? "Picture" : c.preview.trim() || (c.kind === "files" ? "Files" : "Text"));
+const clipLabel = (c: ClipItem) => (c.preview.trim() || (c.kind === "files" ? "Files" : "Text"));
+const isShot = (c: ClipItem) => c.kind === "image";
+// "Screenshot 2026-12-29 at 3.57.04 PM.png"
+const shotName = (c: ClipItem) => {
+  const d = new Date(c.at), two = (n: number) => String(n).padStart(2, "0");
+  return `Screenshot ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} at ${d.getHours() % 12 || 12}.${two(d.getMinutes())}.${two(d.getSeconds())} ${d.getHours() < 12 ? "AM" : "PM"}.png`;
+};
+const shotLabel = (c: ClipItem) => `Screenshot from ${new Date(c.at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}`;
 const short = (s: string) => (s.length > 40 ? `${s.slice(0, 39).trimEnd()}\u2026` : s);
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
@@ -89,8 +100,6 @@ function useTick(ms: number): number {
 // The dock's own marks, drawn in the board's 24 box with a lighter stroke,
 // because they stand at twice the size of its other icons.
 const MARKS = {
-  copied: "M8 5H4.5v15.5h15V5H16M8.5 3h7v4h-7zM8 12h8M8 16h5",
-  clean: "M4 5h13M10.5 5v14M7.5 19h6M16.5 13.5l5 5M21.5 13.5l-5 5",
   grab: "M3.5 8V3.5H8M16 3.5h4.5V8M20.5 16v4.5H16M8 20.5H3.5V16M8 8.5h8M12 8.5V16",
   shelf: "M3.5 13.5L6.5 4.5h11l3 9v6h-17zM3.5 13.5H9l1 2.5h4l1-2.5h5.5",
   pin: "M8 3.5h8M9.5 3.5v7L6 14.5h12l-3.5-4v-7M12 14.5V21",
@@ -98,12 +107,34 @@ const MARKS = {
 const Mark = ({ name, size = 30 }: { name: keyof typeof MARKS; size?: number }) => (
   <svg className="mark" width={size} height={size} viewBox="0 0 24 24" aria-hidden focusable="false"><path d={MARKS[name]} /></svg>
 );
-const Nine = () => (
-  <svg width={32} height={32} viewBox="0 0 32 32" aria-hidden focusable="false"><path d="M0 0h8v8H0zM12 0h8v8h-8zM24 0h8v8h-8zM0 12h8v8H0zM12 12h8v8h-8zM24 12h8v8h-8zM0 24h8v8H0zM12 24h8v8h-8zM24 24h8v8h-8z" /></svg>
-);
-
-function Key({ mark, children, ...rest }: { mark: ReactNode; children: ReactNode } & ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="button" className="dock-key" {...rest}>{mark}<span>{children}</span></button>;
+// Dragging out: a press and about 4px of travel with the button still down hands
+// the thing to the app, which starts a real Windows drag of it as a file.
+function useLift<T>(ready: boolean, start: (it: T) => void) {
+  const press = useRef<{ it: T; x: number; y: number } | null>(null);
+  const went = useRef(false); // the press became a drag, so it is no click
+  return {
+    went,
+    of: (it: T) => ({
+      onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+        went.current = false;
+        if (e.button !== 0) return;
+        press.current = { it, x: e.clientX, y: e.clientY };
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the press still counts */ }
+      },
+      onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
+        const p = press.current;
+        if (!p || !ready) return;
+        if (!(e.buttons & 1)) { press.current = null; return; }
+        if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < 4) return;
+        press.current = null;
+        went.current = true;
+        try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* already let go */ }
+        start(p.it);
+      },
+      onPointerUp: () => { press.current = null; },
+      onPointerCancel: () => { press.current = null; },
+    }),
+  };
 }
 
 // ---- What each of the app's keys works ------------------------------------------
@@ -118,9 +149,9 @@ function useCopied(island: Island | null, num: number | undefined, say: Say, fai
   const picked = useRef({ id: "", until: 0 });
   const [taken, setTaken] = useState(0); // counts up as things are taken; 0 is nothing yet
 
-  // Something was copied, here or in any other window: the key lights up. Not
-  // for what he has just taken from the list, nor for old news on opening.
-  const [fresh, light] = useFlash<true>(FRESH_MS);
+  // Something was copied, here or in any other window: it lights up. Not for
+  // what he has just taken from the list, nor for old news on opening.
+  const [fresh, light] = useFlash<ClipItem>(FRESH_MS);
   const newest = useRef<number | null>(null);
   useEffect(() => {
     if (!items) return;
@@ -129,7 +160,7 @@ function useCopied(island: Island | null, num: number | undefined, say: Say, fai
     newest.current = Math.max(before ?? 0, top?.at ?? 0);
     if (!top || before === null || top.at <= before || now - top.at > FRESH_MS) return;
     if (top.id === picked.current.id && now < picked.current.until) return;
-    light(true);
+    light(top);
   }, [items, light]);
 
   const pick = (c: ClipItem) => {
@@ -152,28 +183,24 @@ function useCopied(island: Island | null, num: number | undefined, say: Say, fai
     setHeld((h) => (h ? how(h) : h));
     sent.then(() => { refresh(); if (said) say(said); }, (e) => { refresh(); fail(errorText(e)); });
   };
+  const lift = useLift<ClipItem>(!!island, (c) => {
+    shelfFileOut();
+    island?.clipDrag(c.id, shotName(c)).catch((e) => { shelfFileBack(); fail(errorText(e)); });
+  });
+  const list = held ?? items;
   return {
-    items: held ?? items, error, copied, fresh, taken, pick,
+    shots: list?.filter(isShot) ?? [], rows: list?.filter((c) => !isShot(c)) ?? [], loaded: list !== null,
+    error, copied, fresh, taken, pick, lift,
     /** the tray has closed */
     reset: useCallback(() => { setTaken(0); flashCopied(null); }, [flashCopied]),
     pin: (c: ClipItem) => { if (island) change((l) => l.map((x) => (x.id === c.id ? { ...x, pinned: !c.pinned } : x)), island.clipPin(c.id, !c.pinned)); },
     remove: (c: ClipItem) => { if (island) change((l) => l.filter((x) => x.id !== c.id), island.clipRemove(c.id)); },
-    clear: () => { if (island) change((l) => l.filter((x) => x.pinned), island.clipClear(), "Cleared"); },
+    /** these, less the pinned ones */
+    clear: (these: ClipItem[]) => {
+      const go = new Set(these.filter((x) => !x.pinned).map((x) => x.id));
+      if (island) change((l) => l.filter((x) => !go.has(x.id)), Promise.all(Array.from(go, (id) => island.clipRemove(id))).then(() => undefined), "Cleared");
+    },
   };
-}
-
-function useClean(island: Island | null, say: Say, fail: Say) {
-  const [said, flash] = useFlash<string>(CLEAN_MS);
-  const [busy, setBusy] = useState(false);
-  const run = () => {
-    if (!island || busy) return;
-    setBusy(true);
-    island.clipClean().then(
-      (r) => { const text = r && r.ok ? "Cleaned" : "No text"; flash(text); say(text); },
-      (e) => fail(errorText(e)),
-    ).finally(() => setBusy(false));
-  };
-  return { said, busy, run };
 }
 
 // The app lays its own picture of the screen over everything and he drags a box
@@ -256,34 +283,16 @@ function useShelf(island: Island | null, num: number | undefined, fail: Say, sho
     },
   };
 
-  // Dragging a file out: a press and about 4px of travel with the button still
-  // down hands it to the app, which starts a real Windows drag of it.
-  const press = useRef<{ file: ShelfItem; x: number; y: number } | null>(null);
-  const lift = (file: ShelfItem) => ({
-    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
-      if (e.button !== 0) return;
-      press.current = { file, x: e.clientX, y: e.clientY };
-      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the press still counts */ }
-    },
-    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
-      const p = press.current;
-      if (!p || !island) return;
-      if (!(e.buttons & 1)) { press.current = null; return; }
-      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < 4) return;
-      press.current = null;
-      try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* already let go */ }
-      out.current = file.source === "shelf" ? { name: file.name, size: file.size, at: performance.now() } : null;
-      shelfFileOut();
-      island.shelfDrag(file.id).catch((err) => { shelfFileBack(); fail(errorText(err)); });
-    },
-    onPointerUp: () => { press.current = null; },
-    onPointerCancel: () => { press.current = null; },
+  const lift = useLift<ShelfItem>(!!island, (file) => {
+    out.current = file.source === "shelf" ? { name: file.name, size: file.size, at: performance.now() } : null;
+    shelfFileOut();
+    island?.shelfDrag(file.id).catch((err) => { shelfFileBack(); fail(errorText(err)); });
   });
 
   const list = items ?? [];
   return {
     files: list.filter((f) => f.source === "shelf"), downloads: list.filter((f) => f.source === "downloads"),
-    loaded: items !== null, error, saving, drop, lift,
+    loaded: items !== null, error, saving, drop, lift: lift.of,
     open: (f: ShelfItem) => { island?.shelfOpen(f.id).catch((e) => fail(errorText(e))); },
     folder: (f: ShelfItem) => { island?.shelfShow(f.id).catch((e) => fail(errorText(e))); },
     remove: (f: ShelfItem) => {
@@ -296,98 +305,125 @@ function useShelf(island: Island | null, num: number | undefined, fail: Say, sho
 
 // ---- The dock ---------------------------------------------------------------------
 
-export const Dock = memo(function Dock({ theme, onTheme }: { theme: string; onTheme: () => void }) {
+export const Dock = memo(function Dock() {
   const box = useRef<HTMLDivElement>(null);
-  const [panel, setPanel] = useState<Panel | null>(null);
-  const open = useRef(panel);
-  open.current = panel;
-  const toggle = (p: Panel) => setPanel((was) => (was === p ? null : p));
-  const close = useCallback(() => {
-    box.current?.querySelector<HTMLElement>(`[data-panel="${open.current}"]`)?.focus({ preventScroll: true });
-    setPanel(null);
-  }, []);
-  const showShelf = useCallback(() => setPanel("shelf"), []);
+  const key = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null); // over a screenshot
+  const close = useCallback(() => { key.current?.focus({ preventScroll: true }); setOpen(false); }, []);
+  const show = useCallback(() => setOpen(true), []);
 
   const [spoken, say] = useState(""); // what a press did, for a screen reader
   const [problem, fail] = useFlash<string>(NOTE_MS); // what went wrong, for everyone
 
-  const sound = useSound(); // here, not in its panel: it plays on when that is closed
   const island = useIsland();
   const rev = useIslandRev(island);
   const copied = useCopied(island, rev?.clip, say, fail);
   const { reset } = copied;
-  useEffect(() => { if (panel !== "clips") reset(); }, [panel, reset]);
-  const clean = useClean(island, say, fail);
+  useEffect(() => { if (!open) reset(); }, [open, reset]);
   const grab = useGrab(island, rev, say, fail);
-  const shelf = useShelf(island, rev?.shelf, fail, showShelf);
+  const shelf = useShelf(island, rev?.shelf, fail, show);
 
   const dropping = useFileDrag() === "outside" && !!island;
-  const view: View | null = dropping ? "drop" : panel;
-  const opens = (p: Panel) => ({ "data-panel": p, "aria-haspopup": "dialog", "aria-expanded": view === p, onClick: () => toggle(p) } as const);
+  const shown = dropping || open;
+  const shots = copied.shots.slice(0, IN_BAR);
+  const over = menu && shots.find((c) => c.id === menu.id);
+  const lit = copied.fresh && !isShot(copied.fresh);
 
   return (
-    <div ref={box} className="dock" role="group" aria-label="Tools" data-app={island ? "" : undefined}>
-      <Key className="dock-key dock-tools" mark={<Nine />} title={sound.sounds.length ? "Sound, key clicks and color" : "Key clicks and color"} {...opens("tools")}>Tools</Key>
+    <div ref={box} className="dock" role="group" aria-label="Shelf" data-app={island ? "" : undefined} {...(island ? shelf.drop : undefined)}>
+      {/* what is let go on the tray comes up to the dock too, as it is drawn inside it */}
       {island && (
         <>
-          <Key mark={<Mark name="copied" />} title="The last things you copied" data-fresh={copied.fresh || undefined} {...opens("clips")}>Copied</Key>
-          <Key mark={<Mark name="clean" />} title="Take the line breaks out of the last text you copied" aria-busy={clean.busy || undefined} onClick={() => { setPanel(null); clean.run(); }}>{clean.said ?? "Clean"}</Key>
-          <Key mark={<Mark name="grab" />} title="Drag a box on the screen to copy the words in it" data-on={grab.waiting || undefined} onClick={() => { setPanel(null); grab.run(); }}>{grab.said ?? (grab.waiting ? "Drag a box" : "Grab text")}</Key>
-          <Key mark={<Mark name="shelf" />} title="Files you keep at hand, and your latest downloads" {...opens("shelf")} {...shelf.drop} aria-expanded={view === "shelf" || view === "drop"} aria-label={`Shelf, ${count(shelf.files.length, "file")}`}>
-            Shelf{shelf.files.length > 0 && <span className="n"> {shelf.files.length}</span>}
-          </Key>
+          <div className="dock-shots">
+            {shots.map((c) => (
+              <Shot key={c.id} of={copied} c={c} menu={(x, y) => { setOpen(false); setMenu({ id: c.id, x, y }); }} />
+            ))}
+            {!shots.length && copied.loaded && <p className="dock-hint">Screenshots land here<kbd>Win Shift S</kbd></p>}
+          </div>
+          <button
+            ref={key} type="button" className="dock-key" data-panel="shelf" data-fresh={lit || undefined} title="Your screenshots, files and copied text"
+            aria-haspopup="dialog" aria-expanded={shown} onClick={() => setOpen((was) => !was)}
+          ><Mark name="shelf" /><span>Shelf</span></button>
+          <button
+            type="button" className="dock-key" title="Drag a box on the screen to copy the words in it" data-on={grab.waiting || undefined}
+            onClick={() => { setOpen(false); grab.run(); }}
+          ><Mark name="grab" /><span>{grab.said ?? (grab.waiting ? "Drag a box" : "Grab text")}</span></button>
           <p className="vh" aria-live="polite">{spoken}</p>
         </>
       )}
-      {problem && !view && <p className="dock-note" role="status">{problem}</p>}
+      {problem && !shown && <p className="dock-note" role="status">{problem}</p>}
+      {over && menu && <ShotMenu of={copied} c={over} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
 
-      {view && (
-        <Tray dock={box} view={view} onClose={close} done={view === "clips" ? copied.taken : 0} drop={view === "drop" || view === "shelf" ? shelf.drop : undefined}>
-          {view === "tools" ? <Tools sound={sound} theme={theme} onTheme={onTheme} />
-            : view === "clips" ? <Copied of={copied} />
-            : view === "shelf" ? <Shelf of={shelf} />
-            : <p className="dock-target">Drop it here<br />to keep it handy</p>}
-          {problem && view !== "drop" && <p className="dock-err" role="status">{problem}</p>}
+      {shown && (
+        <Tray anchor={box} name={dropping ? undefined : "Shelf"} onClose={close} done={dropping ? 0 : copied.taken}>
+          {dropping ? <p className="dock-target">Drop it here<br />to keep it handy</p> : (
+            <div className="dock-body">
+              <Shots of={copied} />
+              <Files of={shelf} />
+              <Copied of={copied} />
+            </div>
+          )}
+          {problem && !dropping && <p className="dock-err" role="status">{problem}</p>}
         </Tray>
       )}
     </div>
   );
 });
 
+// The sound, the key clicks and the colour: set once in a while, so they stand at
+// the end of the foot.
+export const FootKey = memo(function FootKey({ theme, onTheme }: { theme: string; onTheme: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const key = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => { key.current?.focus({ preventScroll: true }); setOpen(false); }, []);
+  const sound = useSound(); // here, not in its tray: it plays on when that is closed
+  const word = sound.sounds.length ? "Sound and color" : "Color";
+  return (
+    <div ref={box} className="foot-tools">
+      <button ref={key} type="button" className="foot-key" title={sound.sounds.length ? "Sound, key clicks and color" : "Key clicks and color"} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((was) => !was)}>{word}</button>
+      {open && <Tray anchor={box} name={word} onClose={close} up><Tools sound={sound} theme={theme} onTheme={onTheme} /></Tray>}
+    </div>
+  );
+});
+
 // ---- The tray -----------------------------------------------------------------------
 // Drawn in document.body, so nothing in the deck clips it. Its top edge is the
-// deck's bottom line.
+// deck's bottom line, or with `up` its bottom edge is the foot's top line.
 
-const NAMES: Record<Panel, string> = { tools: "Tools", clips: "Copied", shelf: "Shelf" };
-
-function Tray({ dock, view, onClose, done, drop, children }: {
-  dock: RefObject<HTMLElement>; view: View; onClose: () => void; children: ReactNode;
-  done: number; // over 0 once he has what he came for, and counting up
-  drop?: { onDragOver: (e: ReactDragEvent<HTMLElement>) => void; onDrop: (e: ReactDragEvent<HTMLElement>) => void };
+function Tray({ anchor, name, onClose, done = 0, up, children }: {
+  anchor: RefObject<HTMLElement>; onClose: () => void; children: ReactNode;
+  name?: string; // none for a place to drop on: nothing in it to work or to close
+  done?: number; // over 0 once he has what he came for, and counting up
+  up?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<CSSProperties | null>(null);
   const placed = place !== null;
-  const still = view === "drop"; // a place to drop on: nothing in it to work or to close
+  const still = !name;
 
   useLayoutEffect(() => {
     const measure = () => {
-      const r = dock.current?.getBoundingClientRect();
+      const r = (up ? anchor.current?.closest("footer") : anchor.current)?.getBoundingClientRect();
       if (!r) return;
-      const top = Math.max(0, Math.round(r.bottom) + 1), left = Math.max(0, r.left);
-      const width = Math.min(Math.max(Math.round(r.width), 416), window.innerWidth);
-      const maxHeight = Math.max(200, window.innerHeight - top - 16);
-      setPlace((p) => (p && p.top === top && p.left === left && p.width === width && p.maxHeight === maxHeight ? p : { top, left, width, maxHeight }));
+      const edge = Math.max(0, Math.round(up ? window.innerHeight - r.top : r.bottom + 1));
+      // on the foot it is as wide as the column at the right, where there is one
+      const side = up ? document.querySelector(".strip")?.getBoundingClientRect().width ?? 0 : r.width;
+      const width = Math.min(up ? (side >= 320 && side <= 480 ? Math.round(side) : 368) : Math.max(Math.round(side), 416), window.innerWidth);
+      const maxHeight = Math.max(200, window.innerHeight - edge - 16);
+      const next: CSSProperties = up ? { bottom: edge, right: 0, width, maxHeight } : { top: edge, left: Math.max(0, r.left), width, maxHeight };
+      setPlace((p) => (p && JSON.stringify(p) === JSON.stringify(next) ? p : next));
     };
     measure();
     const watch = new ResizeObserver(measure);
-    if (dock.current) watch.observe(dock.current);
+    if (anchor.current) watch.observe(anchor.current);
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, true);
     return () => { watch.disconnect(); window.removeEventListener("resize", measure); window.removeEventListener("scroll", measure, true); };
-  }, [dock]);
+  }, [anchor, up]);
 
-  useDismiss(!still, box, onClose, dock);
+  useDismiss(!still, box, onClose, anchor);
 
   // He has what he came for, so it gets out of the way: at once if he goes to
   // another window, else once the row has said so. Never from under the pointer,
@@ -404,7 +440,7 @@ function Tray({ dock, view, onClose, done, drop, children }: {
   useEffect(() => {
     if (!placed || still) return;
     (box.current?.querySelector<HTMLElement>("[data-autofocus]") ?? box.current)?.focus({ preventScroll: true });
-  }, [placed, still, view]);
+  }, [placed, still]);
 
   // Letters typed in here stay here: outside a text field the board would take
   // them as the start of a new row in the queue.
@@ -434,9 +470,9 @@ function Tray({ dock, view, onClose, done, drop, children }: {
 
   return createPortal(
     <div
-      ref={box} className="tray" tabIndex={-1} style={place ?? { visibility: "hidden" }}
-      role={still ? undefined : "dialog"} aria-label={still ? undefined : NAMES[view as Panel]}
-      onKeyDown={onKeyDown} {...drop}
+      ref={box} className={up ? "tray tray--up" : "tray"} tabIndex={-1} style={place ?? { visibility: "hidden" }}
+      role={still ? undefined : "dialog"} aria-label={name}
+      onKeyDown={onKeyDown}
     >
       {children}
     </div>,
@@ -480,30 +516,115 @@ function Tools({ sound: s, theme, onTheme }: { sound: SoundDesk; theme: string; 
   );
 }
 
-// ---- Copied ---------------------------------------------------------------------------
+// ---- The shelf --------------------------------------------------------------------------
 
-function Copied({ of: c }: { of: ReturnType<typeof useCopied> }) {
-  const now = useTick(30_000);
-  const [asked, ask] = useFlash<true>(ASK_MS); // Clear asks once
-  const loose = c.items?.filter((x) => !x.pinned).length ?? 0;
+type Clips = ReturnType<typeof useCopied>;
+
+/** Clear asks once, then clears what is not pinned */
+function Clear({ of: c, these, what }: { of: Clips; these: ClipItem[]; what: string }) {
+  const [asked, ask] = useFlash<true>(ASK_MS);
+  const loose = these.filter((x) => !x.pinned).length;
+  if (!loose) return null;
   return (
-    <>
-      <Head title="Copied">
-        {loose > 0 && (
-          <button
-            type="button" className="dock-word" title="Pinned ones stay"
-            onClick={() => { if (!asked) return ask(true); ask(null); c.clear(); }}
-          >{asked ? `Clear ${loose}?` : "Clear"}</button>
-        )}
-      </Head>
-      {c.items?.length ? (
-        <ul className="dock-body">
-          {c.items.map((x, i) => {
+    <button
+      type="button" className="dock-word" title="Pinned ones stay" aria-label={asked ? `Clear ${loose} from ${what}?` : `Clear ${what}`}
+      onClick={() => { if (!asked) return ask(true); ask(null); c.clear(these); }}
+    >{asked ? `Clear ${loose}?` : "Clear"}</button>
+  );
+}
+
+const More = ({ n, onClick }: { n: number; onClick: () => void }) => (n > 0 ? <button type="button" className="dock-more" onClick={onClick}>{n} more</button> : null);
+
+/** One screenshot: drag it out as a file, or press it to copy it again. */
+function Shot({ of: c, c: x, menu, first }: { of: Clips; c: ClipItem; menu?: (x: number, y: number) => void; first?: boolean }) {
+  const label = shotLabel(x), done = c.copied === x.id;
+  return (
+    <button
+      type="button" className="shot" data-copied={done || undefined} data-fresh={c.fresh?.id === x.id || undefined} data-autofocus={first || undefined}
+      aria-label={`${label}. Press to copy it again`} aria-haspopup={menu ? "menu" : undefined}
+      title={x.full === false ? `${label}\nOnly this small picture is still kept` : `${label}\nDrag it out as a file, or click to copy it again`}
+      {...c.lift.of(x)}
+      onClick={() => { if (!c.lift.went.current) c.pick(x); }}
+      onKeyDown={(e) => { if (e.key === "Delete") { e.preventDefault(); c.remove(x); } }}
+      onContextMenu={menu && ((e) => {
+        e.preventDefault();
+        e.currentTarget.focus({ preventScroll: true });
+        const r = e.currentTarget.getBoundingClientRect(); // a menu key gives no place of its own
+        menu(e.clientX || r.left + 8, e.clientY || r.bottom - 8);
+      })}
+    >
+      {x.thumb && <img src={x.thumb} alt="" draggable={false} />}
+      {done && <span className="said">Copied</span>}
+    </button>
+  );
+}
+
+function ShotMenu({ of: c, c: x, x: left, y: top, onClose }: { of: Clips; c: ClipItem; x: number; y: number; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useDismiss(true, box, onClose);
+  useEffect(() => {
+    const from = document.activeElement as HTMLElement | null; // the picture: the focus goes back to it
+    box.current?.querySelector("button")?.focus({ preventScroll: true });
+    return () => { if (!document.activeElement || document.activeElement === document.body) from?.focus({ preventScroll: true }); };
+  }, []);
+  const act = (what: () => void) => () => { what(); onClose(); };
+  return createPortal(
+    <div
+      ref={box} className="shot-menu" role="menu" aria-label={shotLabel(x)} style={{ left, top }}
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        e.preventDefault();
+        const all = Array.from(box.current?.querySelectorAll("button") ?? []), i = all.findIndex((b) => b === document.activeElement);
+        all[(i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus();
+      }}
+    >
+      <button type="button" role="menuitem" onClick={act(() => c.pick(x))}>Copy</button>
+      <button type="button" role="menuitem" onClick={act(() => c.pin(x))}>{x.pinned ? "Unpin" : "Pin"}</button>
+      <button type="button" role="menuitem" onClick={act(() => c.remove(x))}>Remove</button>
+    </div>,
+    document.body,
+  );
+}
+
+function Shots({ of: c }: { of: Clips }) {
+  const [all, setAll] = useState(false);
+  const list = all ? c.shots : c.shots.slice(0, SHOTS);
+  return (
+    <section>
+      <Head title="Screenshots"><Clear of={c} these={c.shots} what="screenshots" /></Head>
+      {list.length ? (
+        <ul className="shots">
+          {list.map((x, i) => (
+            <li key={x.id} className="shot-item">
+              <Shot of={c} c={x} first={i === 0} />
+              <span className="acts">
+                <button type="button" className="icon-btn icon-btn--bare" aria-pressed={x.pinned} aria-label={`${x.pinned ? "Unpin" : "Pin"} ${shotLabel(x)}`} title={x.pinned ? "Unpin" : "Pin it, so it stays"} onClick={() => c.pin(x)}><Mark name="pin" size={17} /></button>
+                <button type="button" className="icon-btn icon-btn--bare" aria-label={`Remove ${shotLabel(x)}`} title="Remove" onClick={() => c.remove(x)}><Icon name="close" size={12} /></button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="dock-empty">{c.loaded ? "None yet. Take one with Win Shift S." : c.error ?? ""}</p>}
+      <More n={c.shots.length - list.length} onClick={() => setAll(true)} />
+    </section>
+  );
+}
+
+function Copied({ of: c }: { of: Clips }) {
+  const now = useTick(30_000);
+  const [all, setAll] = useState(false);
+  const list = all ? c.rows : c.rows.slice(0, ROWS);
+  return (
+    <section>
+      <Head title="Copied"><Clear of={c} these={c.rows} what="copied text" /></Head>
+      {list.length ? (
+        <ul>
+          {list.map((x) => {
             const label = clipLabel(x), done = c.copied === x.id;
             return (
               <li key={x.id} className="dock-row" data-copied={done || undefined}>
-                <button type="button" className="main" data-row data-autofocus={i === 0 || undefined} title={x.kind === "image" ? "Picture" : x.preview} aria-label={`Copy ${short(label)}`} onClick={() => c.pick(x)}>
-                  {x.kind === "image" && x.thumb ? <img src={x.thumb} alt="" draggable={false} /> : <span className="t">{label}</span>}
+                <button type="button" className="main" data-row title={x.preview} aria-label={`Copy ${short(label)}`} onClick={() => c.pick(x)}>
+                  <span className="t">{label}</span>
                   <span className="m">{done ? "Copied" : <>{x.pinned && <Mark name="pin" size={15} />}{ago(x.at, now)}</>}</span>
                 </button>
                 <span className="acts">
@@ -514,18 +635,17 @@ function Copied({ of: c }: { of: ReturnType<typeof useCopied> }) {
             );
           })}
         </ul>
-      ) : <p className="dock-empty">{c.items ? "Nothing copied yet." : c.error ?? ""}</p>}
-    </>
+      ) : <p className="dock-empty">{c.loaded ? "Nothing copied yet." : c.error ?? ""}</p>}
+      <More n={c.rows.length - list.length} onClick={() => setAll(true)} />
+    </section>
   );
 }
 
-// ---- Shelf ----------------------------------------------------------------------------
-
-function Shelf({ of: s }: { of: ReturnType<typeof useShelf> }) {
-  const row = (f: ShelfItem, i: number) => (
+function Files({ of: s }: { of: ReturnType<typeof useShelf> }) {
+  const row = (f: ShelfItem) => (
     <li key={f.id} className="dock-row dock-file">
       <div
-        className="main" role="button" tabIndex={0} data-row data-autofocus={(f.source === "shelf" && i === 0) || undefined}
+        className="main" role="button" tabIndex={0} data-row
         aria-label={`Open ${f.name}`} title={`${f.name}\nDrag it out, or double-click to open`} {...s.lift(f)}
         onDoubleClick={() => s.open(f)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); s.open(f); } }}
       >
@@ -540,9 +660,8 @@ function Shelf({ of: s }: { of: ReturnType<typeof useShelf> }) {
   );
   const folder = (f: ShelfItem | undefined, what: string) => f && <button type="button" className="dock-word" aria-label={`Open the ${what} folder`} onClick={() => s.folder(f)}>Folder</button>;
   return (
-    <>
-      <Head title="Shelf">{folder(s.files[0], "shelf")}</Head>
-      <div className="dock-body">
+    <section>
+      <Head title="Files">{folder(s.files[0], "shelf")}</Head>
         {s.files.length > 0 && <ul>{s.files.map(row)}</ul>}
         <p className="dock-zone">{s.saving ? `Saving ${count(s.saving, "file")}` : s.loaded ? "Drop files here" : s.error ?? ""}</p>
         {s.downloads.length > 0 && (
@@ -551,7 +670,6 @@ function Shelf({ of: s }: { of: ReturnType<typeof useShelf> }) {
             <ul>{s.downloads.map(row)}</ul>
           </>
         )}
-      </div>
-    </>
+    </section>
   );
 }

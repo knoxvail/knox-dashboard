@@ -194,9 +194,8 @@ with an identifier of its own (`--config` takes a JSON file with the change).
 
 ## Sound
 
-Tools, the first key at the left of the deck, opens on a background sound,
-Noise, Rain or Meadow, with its volume, and on the key clicks. The code is
-`app/_board/sound.tsx`; `app/_board/dock.tsx` draws it.
+The bottom bar has the background sound, Noise, Rain or Meadow, with its
+volume, and the key clicks. The code is `app/_board/sound.tsx`.
 
 - **Noise, Rain, Meadow.** One plays at a time. Pressing another crosses
   over to it, and pressing the one that is down turns the sound off. The brown
@@ -306,32 +305,32 @@ page remembers where each slider was left. To change where one starts, edit its
 
 ## The dock's tools
 
-Beside Tools, at the left of the deck, are four everyday tools: Copied, Clean,
-Grab text and Shelf. The page draws them (`app/_board/dock.tsx`); this app
-does the work, in `src-tauri/src/island/`. They exist only in the app. The
-page first asks for them (`island_hello`); a browser, or an app older than the
-page, does not answer, and the page leaves them out.
+At the left of the deck are the last three screenshots, Shelf and Grab text.
+Shelf opens one tray with the screenshots, the files and the copied text in it.
+The page draws all of it (`app/_board/dock.tsx`); this app does the work, in
+`src-tauri/src/island/`. They exist only in the app. The page first asks for
+them (`island_hello`, which answers version 2); a browser, or an app older than
+the page, does not answer as it should, and the page leaves them out.
 
-- **Copied.** The clipboard's history. The app watches the clipboard and keeps
-  what is copied: text, images and file lists, newest first. Picking one puts
-  it back on the clipboard, text as plain text. Pinned items stay until they
-  are unpinned. The rest go after three days or once there are more than 40,
-  and only the 10 newest images keep the full picture; older ones keep their
-  thumbnail. A copy that its program marks as private is never kept. Password
-  managers do this, with the clipboard formats
-  `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`,
-  or `CanIncludeInClipboardHistory` set to 0.
-- **Clean.** Takes the newest text in the history and puts it back
-  together: lines that a PDF or a narrow column broke apart are joined, a word
-  split with a hyphen is made whole, and blank lines, list items and the line
-  after a colon keep their breaks. The result goes on the clipboard as plain
-  text and becomes the newest item.
+- **Copied text and screenshots.** The clipboard's history. The app watches the
+  clipboard and keeps what is copied: text, images and file lists, newest
+  first. Picking one puts it back on the clipboard, text as plain text. Pinned
+  items stay until they are unpinned. The rest go after three days, or once
+  there are more than 40 texts and file lists or 24 images. The two are counted
+  apart, so copied text never pushes a screenshot out. A copy that its program
+  marks as private is never kept. Password managers do this, with the clipboard
+  formats `ExcludeClipboardContentFromMonitorProcessing`,
+  `Clipboard Viewer Ignore`, or `CanIncludeInClipboardHistory` set to 0.
+- **Dragging a screenshot out.** It lands where it is dropped as a real PNG
+  file (`clip_drag`). For that the app writes the picture, not encrypted, to its
+  `out` folder (`outbox.rs`). What takes the drop may read the file a while
+  later, so it stays for about an hour. It goes sooner when the screenshot
+  leaves the history, and the folder is emptied each time the app starts.
 - **Grab text.** Opens Windows' own snip overlay, the one Win+Shift+S opens,
   and waits 60 seconds for the snip. Windows' own text recognition reads it,
   in the languages of the Windows profile, and the text goes on the clipboard
-  and into the history. If no text is found, the snip stays in the history as
-  an image. Windows installs the recognizer with each language (Settings >
-  Time & language > Language & region).
+  and into the history. The snip itself is not kept. Windows installs the
+  recognizer with each language (Settings > Time & language > Language & region).
 - **Shelf.** A folder for files kept at hand, `%USERPROFILE%\Shelf`, made on
   first start. The page shows it with the three newest files in Downloads.
   Dropping a file on the shelf copies it into the folder; a name already there
@@ -339,19 +338,17 @@ page, does not answer, and the page leaves them out.
   out as the real file, or sent to the Recycle Bin. Files in Downloads are
   only listed, never removed. Programs and scripts on the shelf do not open
   from the page; Show in folder opens Explorer, where they can be run.
-The app can also open links and files from a list of its own, in
-`%USERPROFILE%\.dashboard\launch.json` (`launch.rs`). The board no longer shows
-those keys, so nothing asks for them, and that code can go with the next build.
 
 | What | Where |
 | --- | --- |
 | Clipboard history | `%LOCALAPPDATA%\app.knox.dashboard\clip\`, encrypted |
+| Screenshots being dragged out | `%LOCALAPPDATA%\app.knox.dashboard\out\`, plain PNG, for about an hour |
 | Shelf | `%USERPROFILE%\Shelf` |
 | Newest downloads | the Downloads folder, as Windows knows it |
 
 The clipboard history never leaves the computer. It is encrypted with
 Windows' DPAPI for the signed-in account, so only that account on this
-computer can read it, and it is kept under about 50 MB.
+computer can read it, and it is kept under about 150 MB.
 
 **What the website gets.** These tools make no network requests. The page
 gets, inside the window, only what it draws: the first 120 characters of a
@@ -361,8 +358,8 @@ items by opaque ids, and the app accepts no path from it. Keep it that way on
 the page's side: none of what it gets should go into a request to the site.
 
 For tests, environment variables point the tools elsewhere:
-`DASHBOARD_SHELF_DIR`, `DASHBOARD_DOWNLOADS_DIR` and `DASHBOARD_LAUNCH_FILE`
-replace the shelf, the downloads and the launch list, and
+`DASHBOARD_SHELF_DIR` and `DASHBOARD_DOWNLOADS_DIR` replace the shelf and the
+downloads, and
 `DASHBOARD_GRAB_NO_OVERLAY` makes grab text wait for an image without opening
 the overlay.
 
@@ -427,6 +424,7 @@ dev server (a debug build loads `devUrl`):
   sign-in inside an embedded webview. A debug build cannot finish a sign-in
   where it started: both send the window back to the hosted site
   (`SITE_URL` in their callback routes), not to the dev server.
-- Drag and drop inside the page.
+- Drag and drop inside the page, and dragging a screenshot out to other
+  programs.
 - The window size on the laptop screen. `"preventOverflow": true` should
   shrink the window to fit.

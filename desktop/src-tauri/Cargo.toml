@@ -35,7 +35,7 @@ base64 = "0.22"
 # The same version Tauri uses, so the window handles match. It keeps the window
 # see-through behind other apps (stay_see_through in src/lib.rs) and does the
 # Windows side of the top bar tools (src/island/): the clipboard, DPAPI for the
-# clipboard history, the shell for the shelf and the launch keys, and Windows'
+# clipboard history, the shell for the shelf, and Windows'
 # own OCR for grab text.
 windows = { version = "0.62", features = [
   "Win32_Foundation",
@@ -53,7 +53,7 @@ windows = { version = "0.62", features = [
   "Media_Ocr",
   "Storage_Streams",
 ] }
-# Drags a shelf file out of the window as the real file (CrabNebula's drag-rs).
+# Drags a shelf file or a screenshot out of the window as the real file (CrabNebula's drag-rs).
 drag = "2.2"
 # Reads clipboard and shelf images, makes their thumbnails and writes PNGs.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp"] }

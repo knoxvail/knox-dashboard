@@ -1,5 +1,5 @@
 // The bridge to the desktop app's own tools for the dock: the clipboard
-// history, clean, grab text and the shelf. Every native call the
+// history, grab text and the shelf. Every native call the
 // dock makes goes through here, over the same raw bridge frame.tsx uses
 // (window.__TAURI_INTERNALS__.invoke), which only exists inside the app.
 //
@@ -21,8 +21,10 @@ export type ClipItem = {
   kind: "text" | "image" | "files";
   /** text: the first 120 characters, spaces collapsed; files: the names; image: "" */
   preview: string;
-  /** images only: a data:image/png URL at most 96px tall */
+  /** images only: a data:image/png URL at most 160px tall */
   thumb?: string;
+  /** false when only the small picture of an image is kept, so it can't be copied or dragged */
+  full?: boolean;
   /** when it was copied, in ms since 1970 */
   at: number;
   pinned: boolean;
@@ -47,10 +49,8 @@ export type Island = {
   clipCopy(id: string): Promise<void>;
   clipPin(id: string, pinned: boolean): Promise<void>;
   clipRemove(id: string): Promise<void>;
-  /** removes every item that is not pinned */
-  clipClear(): Promise<void>;
-  /** ok is false when the newest item is not text */
-  clipClean(): Promise<{ ok: boolean; preview?: string }>;
+  /** starts a native drag of a copied picture as a PNG file of that name; call it while the button is still held */
+  clipDrag(id: string, name: string): Promise<void>;
   /** opens the snip overlay; the outcome comes back in rev().grab with a new seq */
   grabText(): Promise<void>;
   /** shelf files newest first, then the three newest files in Downloads */
@@ -104,8 +104,7 @@ function wrap(invoke: Invoke): Island {
     clipCopy: (id) => run("clip_copy", { id }),
     clipPin: (id, pinned) => run("clip_pin", { id, pinned }),
     clipRemove: (id) => run("clip_remove", { id }),
-    clipClear: () => run("clip_clear"),
-    clipClean: () => invoke("clip_clean") as Promise<{ ok: boolean; preview?: string }>,
+    clipDrag: (id, name) => run("clip_drag", { id, name }),
     grabText: () => run("grab_text"),
     shelfList: () => invoke("shelf_list") as Promise<ShelfItem[]>,
     // the file goes over as raw bytes, its name in a header
@@ -301,7 +300,11 @@ function mockIsland(): Island {
 
   let clips: ClipItem[] = [
     { id: id(), kind: "text", preview: "Can we move the walkthrough to Thursday at 10? The east wing is still being painted this week.", at: now - 1 * MIN, pinned: false },
-    { id: id(), kind: "image", preview: "", thumb: picture(144, 96, "#5b6470", "#a9b1ba"), at: now - 6 * MIN, pinned: false },
+    { id: id(), kind: "image", preview: "", thumb: picture(256, 160, "#5b6470", "#a9b1ba"), at: now - 6 * MIN, pinned: false, full: true },
+    { id: id(), kind: "image", preview: "", thumb: picture(240, 160, "#e9e4da", "#7c8f80"), at: now - 25 * MIN, pinned: false, full: true },
+    { id: id(), kind: "image", preview: "", thumb: picture(120, 160, "#b9c4cc", "#6d5a48"), at: now - 70 * MIN, pinned: false, full: true },
+    { id: id(), kind: "image", preview: "", thumb: picture(320, 90, "#6d6253", "#c9b79c"), at: now - 5 * 60 * MIN, pinned: true, full: true },
+    { id: id(), kind: "image", preview: "", thumb: picture(256, 160, "#3f5147", "#cfd8cf"), at: now - 27 * 60 * MIN, pinned: false, full: true },
     { id: id(), kind: "files", preview: "site-plan.pdf, unit-photos.zip", at: now - 14 * MIN, pinned: false },
     { id: id(), kind: "text", preview: "https://example.com/forms/move-in-checklist", at: now - 40 * MIN, pinned: true },
     { id: id(), kind: "text", preview: "Thanks, the signed copy is attached.", at: now - 2 * 60 * MIN, pinned: false },
@@ -354,19 +357,9 @@ function mockIsland(): Island {
         clips = clips.filter((c) => c.id !== key);
         clipRev += 1;
       }),
-    clipClear: () =>
-      act("clip_clear", () => {
-        clips = clips.filter((c) => c.pinned);
-        clipRev += 1;
-      }),
-    clipClean: () =>
-      act("clip_clean", () => {
-        const newest = listed()[0];
-        if (!newest || newest.kind !== "text") return { ok: false };
-        const preview = newest.preview.replace(/\s+/g, " ").trim();
-        clips = [{ id: id(), kind: "text" as const, preview, at: Date.now(), pinned: false }, ...clips];
-        clipRev += 1;
-        return { ok: true, preview };
+    clipDrag: (key) =>
+      act("clip_drag", () => {
+        if (!clips.some((c) => c.id === key && c.kind === "image")) throw "That item isn\u2019t in the history anymore.";
       }),
     grabText: () =>
       act("grab_text", () => {

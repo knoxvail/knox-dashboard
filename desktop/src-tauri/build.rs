@@ -24,7 +24,7 @@ const COMMANDS: &[&str] = &[
   "clip_pin",
   "clip_remove",
   "clip_clear",
-  "clip_clean",
+  "clip_drag",
   "grab_text",
   "shelf_list",
   "shelf_save",
@@ -32,8 +32,6 @@ const COMMANDS: &[&str] = &[
   "shelf_show",
   "shelf_remove",
   "shelf_drag",
-  "launch_list",
-  "launch",
 ];
 
 fn main() {

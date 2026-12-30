@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback, useRef, forwardRef, useImperativeHand
 import { DoneButton, ExpandButton, Icon, PANES, Star, htmlToText, isTextField, onLocalDay, readBoardCache, readVault, writeBoardCache } from "./_board/kit";
 import type { ActionItem, ChecklistItem, Email, Goal, PaneKey, Project, SavedLink, Task, Verse } from "./_board/kit";
 import { DeckDate, DeckMiddle } from "./_board/deck";
-import { Dock } from "./_board/dock";
+import { Dock, FootKey } from "./_board/dock";
 import { TodayPane } from "./_board/today";
 import { MailPane, type MailState } from "./_board/mail";
 import { CalendarPane, eventNote, useCalendar, type CalEvent } from "./_board/calendar";
@@ -1602,7 +1602,7 @@ function Dashboard() {
 
   return (
     <div className="cc" data-open={openPane ?? undefined}>
-      {/* The deck: the dock of tools, the readings, the clock and the date
+      {/* The deck: the dock, the readings, the clock and the date
           (app/_board/dock.tsx, deck.tsx, clock.tsx). On a wide window it and
           the bar are one table, and the clock stands as tall as both. In the
           desktop app it is also the title bar: drag it to move the window,
@@ -1610,7 +1610,7 @@ function Dashboard() {
       <div className="cc-top">
       <header className="cc-deck" data-tauri-drag-region="deep">
         <h1 className="vh">Dashboard</h1>
-        <Dock theme={theme.name} onTheme={cycleTheme} />
+        <Dock />
         <DeckMiddle />
         <DeckDate />
       </header>
@@ -1820,6 +1820,7 @@ function Dashboard() {
             <div className="skeleton" style={{ height: 8, width: 200 }} />
           )}
         </div>
+        <FootKey theme={theme.name} onTheme={cycleTheme} />
       </footer>
 
       {openProject && (
