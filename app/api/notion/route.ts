@@ -8,9 +8,11 @@ export const maxDuration = 60; // a mark can cover the whole map, and Notion tak
 // sent in pieces (never split inside an emoji). The reads below join them again.
 const textOf = (prop: any): string => (prop?.rich_text || []).map((t: any) => t.plain_text).join("");
 // Where Knox has put a row himself: the line of its Scratch that reads
-// "Goal: its name", or "Goal: none". Whatever else he wrote there is left alone.
+// "Goal: its name", or "Goal: none". Inside a project it reads "Goal: its name
+// #its id", since projects get renamed. Whatever else he wrote there is left alone.
 const GOAL_LINE = /^goal:[ \t]*(.*\S)[ \t]*$/i;
 const placedUnder = (scratch: string) => scratch.split("\n").map(line => GOAL_LINE.exec(line)?.[1]).find(Boolean) || "";
+const unplaced = (scratch: string) => scratch.split("\n").filter(line => !GOAL_LINE.test(line)).join("\n").trim();
 const inPieces = (text: string) =>
   (text.match(/[\s\S]{1,2000}(?![\uDC00-\uDFFF])/g) || []).map((content) => ({ type: "text", text: { content } }));
 
@@ -141,7 +143,7 @@ export async function GET() {
     const actionPages: { id: string; title: string; order: number | null; notes: string; links: string; scratch: string; status: string; done: boolean; under: string; priority: boolean }[] = [];
     // big goals (Type = "Goal"): Notes is the morning routine's word on how each
     // is going, and Scratch is Knox's own line for what finished means
-    const goals: { id: string; title: string; order: number | null; notes: string; finish: string; priority: boolean }[] = [];
+    const goals: { id: string; title: string; order: number | null; notes: string; finish: string; under: string; priority: boolean }[] = [];
     // the daily one-liner on how everything fits together (Type = "Brief"),
     // rewritten by the morning routine; the banner renders it verbatim
     let brief = "";
@@ -184,8 +186,8 @@ export async function GET() {
         return;
       }
       if (typeProp?.select?.name === "Goal") {
-        const finish = textOf((page.properties as any)["Scratch"]);
-        goals.push({ id: page.id, title, order, notes, finish, priority });
+        const scratch = textOf((page.properties as any)["Scratch"]);
+        goals.push({ id: page.id, title, order, notes, finish: unplaced(scratch), under: placedUnder(scratch), priority });
         return;
       }
       if (typeProp?.select?.name === "Brief") {
@@ -392,7 +394,7 @@ export async function POST(request: Request) {
           "Notion-Version": "2022-06-28",
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ children: [toDo(text.trim(), false, !!body.priority)] }),
+        body: JSON.stringify({ children: [toDo(text.trim(), !!body.checked, !!body.priority)] }),
       });
 
       if (!notionRes.ok) {
@@ -626,10 +628,29 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, items: newItems });
     }
 
+    // Put a step back where it was in a project's list: after the one it followed.
+    // Notion can't put a block first, so a step that led the list goes in after the
+    // one that leads it now, with that one written again behind it.
+    if (action === "restoreItem") {
+      const { projectId, after, text } = body;
+      if (!projectId || typeof text !== "string") return NextResponse.json({ error: "Missing fields" }, { status: 400 });
+      const H = { Authorization: `Bearer ${token}`, "Notion-Version": "2022-06-28", "Content-Type": "application/json" };
+      const list = `https://api.notion.com/v1/blocks/${projectId}/children`;
+      const add = (children: unknown[], behind?: string) => fetch(list, { method: "PATCH", headers: H, body: JSON.stringify({ children, ...(behind ? { after: behind } : {}) }) });
+      const step = toDo(text, !!body.checked, !!body.priority);
+      const lead = after ? null : (await fetchChecklist(token, projectId))[0];
+      let r = await add(lead ? [step, toDo(lead.text, lead.checked, lead.priority)] : [step], after || lead?.id);
+      if (!r.ok && after) r = await add([step]); // the one it followed is gone: the end will do
+      if (!r.ok) return NextResponse.json({ error: await r.json() }, { status: r.status });
+      if (lead) await fetch(`https://api.notion.com/v1/blocks/${lead.id}`, { method: "DELETE", headers: H }).catch(() => {});
+      return NextResponse.json({ success: true });
+    }
+
     // Pull a checklist item out of a project into its own Short Term task:
     // create the task, then delete the item's block from the project.
     if (action === "extractItem") {
-      const { projectId, itemId, text } = body;
+      // a task in the queue, or with `under` a project on the map, placed there
+      const { projectId, itemId, text, under } = body;
       const dbId = process.env.NOTION_DB_ID;
       if (!dbId || !projectId || !itemId || typeof text !== "string") return NextResponse.json({ error: "Missing fields" }, { status: 400 });
       const H = { Authorization: `Bearer ${token}`, "Notion-Version": "2022-06-28", "Content-Type": "application/json" };
@@ -637,7 +658,8 @@ export async function POST(request: Request) {
         method: "POST", headers: H,
         body: JSON.stringify({ parent: { database_id: dbId }, properties: {
           Name: { title: inPieces(text.trim() || "Untitled") },
-          Status: { status: { name: "Short Term" } },
+          Status: { status: { name: typeof under === "string" ? "Long Term" : "Short Term" } },
+          ...(typeof under === "string" ? { Scratch: { rich_text: inPieces(`Goal: ${under.trim().replace(/\s+/g, " ") || "none"}`) } } : {}),
           ...(body.priority ? { Priority: { checkbox: true } } : {}),
         } }),
       });
@@ -691,22 +713,25 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true });
     }
 
-    // Put a project under a goal by hand, under none, or (an empty name) back to
-    // the map's guess. Only that one line of its Scratch changes.
-    if (action === "placeUnder") {
+    // Put a row inside a goal or a project by hand, in none, or (an empty name)
+    // back to the map's guess. Only that one line of its Scratch changes. And the
+    // other way round: setFinish changes a goal's words and leaves that line.
+    if (action === "placeUnder" || action === "setFinish") {
+      const placing = action === "placeUnder";
       if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
-      if (typeof body.goal !== "string") return NextResponse.json({ error: "Invalid goal" }, { status: 400 });
+      if (typeof (placing ? body.goal : body.finish) !== "string") return NextResponse.json({ error: "Invalid goal" }, { status: 400 });
       const H = { Authorization: `Bearer ${token}`, "Notion-Version": "2022-06-28", "Content-Type": "application/json" };
       const was = await fetch(`https://api.notion.com/v1/pages/${id}`, { headers: H, cache: "no-store" });
       if (!was.ok) return NextResponse.json({ error: await was.json() }, { status: was.status });
-      const rest = textOf((await was.json()).properties?.Scratch).split("\n").filter(line => !GOAL_LINE.test(line)).join("\n").trim();
-      const goal = body.goal.trim().replace(/\s+/g, " ");
+      const had = textOf((await was.json()).properties?.Scratch);
+      const rest = placing ? unplaced(had) : unplaced(body.finish);
+      const goal = placing ? body.goal.trim().replace(/\s+/g, " ") : placedUnder(had);
       const scratch = [goal && `Goal: ${goal}`, rest].filter(Boolean).join("\n");
       const notionRes = await fetch(`https://api.notion.com/v1/pages/${id}`, {
         method: "PATCH", headers: H, body: JSON.stringify({ properties: { Scratch: { rich_text: inPieces(scratch) } } }),
       });
       if (!notionRes.ok) return NextResponse.json({ error: await notionRes.json() }, { status: notionRes.status });
-      return NextResponse.json({ success: true });
+      return NextResponse.json({ success: true, scratch });
     }
 
     if (action === "setClientNotes") {
@@ -734,7 +759,7 @@ export async function PUT(request: Request) {
   if (!token || !dbId) return NextResponse.json({ error: "No token" }, { status: 401 });
 
   try {
-    const { title, status } = await request.json();
+    const { title, status, under } = await request.json();
 
     if (!title || !status) {
       return NextResponse.json({ error: "Missing title or status" }, { status: 400 });
@@ -757,6 +782,7 @@ export async function PUT(request: Request) {
       properties.Type = { select: { name: "Client" } };
     } else {
       properties.Status = { status: { name: status } };
+      if (typeof under === "string" && under.trim()) properties.Scratch = { rich_text: inPieces(`Goal: ${under.trim().replace(/\s+/g, " ")}`) };
     }
 
     const notionRes = await fetch("https://api.notion.com/v1/pages", {

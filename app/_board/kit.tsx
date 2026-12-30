@@ -10,7 +10,8 @@ export type Task = { id: string; title: string; order?: number | null; notes?: s
 // priority, on anything here: high priority, by Knox's mark. Its dot glows on the
 // map, and in the queue it is what holds a row at the top.
 export type ChecklistItem = { id: string; text: string; checked: boolean; priority?: boolean }; // id = Notion BLOCK id
-// under: the goal Knox put it under, "none", or nothing while the map is guessing
+// under: what Knox put it inside (a goal's name, or a project's with " #" and its id),
+// "none", or nothing while the map is guessing
 export type Project = { id: string; title: string; items: ChecklistItem[]; priority?: boolean; order?: number | null; notes?: string; links?: string; under?: string }; // id = Notion PAGE id
 export type SavedLink = { label: string; url: string };
 // An action item written by the Cowork routine: a headline, a one-line why, and
@@ -19,7 +20,7 @@ export type ActionItem = { id: string; title: string; notes?: string; plan?: str
 // A big goal (Notion row, Type = "Goal"). Notes is the morning routine's word on
 // how it is going; `finish` is what done means, and only Knox writes that. No
 // goal carries a score: nobody else can say how far along it is.
-export type Goal = { id: string; title: string; notes?: string; finish?: string; order?: number | null; priority?: boolean };
+export type Goal = { id: string; title: string; notes?: string; finish?: string; under?: string; order?: number | null; priority?: boolean };
 // The bucket (/api/blake): files, links and short notes put in here or on the
 // page people send from. `by` says which, for New: K from this board, B from there.
 // `note` is "" when there is none; a note on its own has no files.
@@ -59,9 +60,10 @@ export const PANES: { key: PaneKey; name: string }[] = [
 // The board's one icon set, drawn here: a 24 box, a 2px stroke, square ends
 // to sit with the hairlines. Typed glyphs fall back to an emoji font on
 // Windows and render fat and coloured, so nothing on the board types one.
-export type IconName = "plus" | "close" | "prev" | "next" | "play" | "pause" | "refresh" | "left" | "right" | "reply" | "out" | "spark" | "send" | "star" | "square" | "squareOn" | "expand" | "collapse" | "top" | "volume";
+export type IconName = "undo" | "plus" | "close" | "prev" | "next" | "play" | "pause" | "refresh" | "left" | "right" | "reply" | "out" | "spark" | "send" | "star" | "square" | "squareOn" | "expand" | "collapse" | "top" | "volume";
 const ICONS: Record<IconName, React.ReactNode> = {
   plus: <path d="M12 5v14M5 12h14" />,
+  undo: <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   prev: <><path d="M19 5 9 12l10 7z" fill="currentColor" stroke="none" /><path d="M5 5v14" /></>,
   next: <><path d="M5 5l10 7-10 7z" fill="currentColor" stroke="none" /><path d="M19 5v14" /></>,
