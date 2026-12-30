@@ -44,10 +44,6 @@ use store::Store;
 const MAX_IMAGE_BYTES: usize = 24 * 1024 * 1024;
 
 const GONE: &str = "That item isn't in the history anymore.";
-// The same snip can reach the clipboard twice, in more than one format. This
-// long after a grab, its picture is still known as the grab's.
-const SNIP_ECHO_MS: u64 = 10_000;
-
 const NOT_HERE: &str = "These tools work only on the dashboard's own page.";
 
 /// Managed state: everything the commands share.
@@ -59,8 +55,6 @@ struct Core {
   save: Sender<()>,
   clipboard: Clipboard,
   grab: Grab,
-  /// The last picture snipped for grab text: its hash, and when.
-  snipped: Mutex<Option<(u64, u64)>>,
   shelf: Shelf,
   store: Store,
   outbox: Outbox,
@@ -127,12 +121,6 @@ impl Core {
     self.outbox.tidy(&live, SystemTime::now());
     self.bucket.expire(SystemTime::now());
   }
-
-  // Whether this picture is one just snipped for grab text, arriving again.
-  fn snip_echo(&self, sig: u64) -> bool {
-    let last = *self.snipped.lock().unwrap_or_else(|e| e.into_inner());
-    last.is_some_and(|(old, at)| old == sig && now().saturating_sub(at) < SNIP_ECHO_MS)
-  }
 }
 
 /// Starts the clipboard watcher and the threads behind it, and hands the
@@ -158,7 +146,6 @@ pub fn start<R: Runtime>(app: &tauri::App<R>) {
     store: Store::new(data.join("clip")),
     outbox: Outbox::new(data.join("out")),
     bucket: Outbox::new(data.join("bucket")),
-    snipped: Mutex::new(None),
   });
   let worker = core.clone();
   let _ = std::thread::Builder::new().name("island-capture".into()).spawn(move || capture_loop(worker, captured_rx));
@@ -194,34 +181,25 @@ fn image_captured(core: &Arc<Core>, image: Option<RgbaImage>, png: Option<Vec<u8
     Some(png) => history::fnv(png),
     None => history::fnv(image.as_raw()),
   };
-  if grabbing {
-    // Only the words are wanted, so the picture stays out of the history.
-    *core.snipped.lock().unwrap_or_else(|e| e.into_inner()) = Some((sig, now()));
-    let core = core.clone();
-    let _ = std::thread::Builder::new().name("island-ocr".into()).spawn(move || read_screenshot(&core, &image));
-    return;
-  }
-  if core.snip_echo(sig) {
-    return;
-  }
   let thumb = imaging::thumbnail_png(&image);
   core.add(Item::image(png.filter(|png| png.len() <= MAX_IMAGE_BYTES), thumb, sig, now()));
+  if grabbing {
+    // The picture is kept like any other screenshot, and its words are read too.
+    let core = core.clone();
+    let _ = std::thread::Builder::new().name("island-ocr".into()).spawn(move || read_screenshot(&core, &image));
+  }
 }
 
-// The second half of grab text: OCR on the screenshot, and the text on the
-// clipboard and in the history.
+// The words in a screenshot go into the history. The clipboard is left alone:
+// the picture is on it, ready to paste.
 fn read_screenshot(core: &Core, image: &RgbaImage) {
   match grab::read_lines(image) {
     Err(_) => core.grab.finish(false, None, Some("failed")),
     Ok(lines) if lines.is_empty() => core.grab.finish(false, None, Some("no-text")),
     Ok(lines) => {
       let text = lines.join("\r\n");
-      let wrote = core.clipboard.write(Write::Text(text.clone()));
       core.add(Item::text(&text, now()));
-      match wrote {
-        Ok(()) => core.grab.finish(true, Some(lines.len()), None),
-        Err(_) => core.grab.finish(false, None, Some("failed")),
-      }
+      core.grab.finish(true, Some(lines.len()), None);
     }
   }
 }
@@ -638,7 +616,46 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
 
 #[cfg(test)]
 mod tests {
-  use super::percent_decode;
+  use super::*;
+
+  #[test]
+  fn a_screenshot_is_kept_and_its_words_are_read() {
+    let dir = std::env::temp_dir().join(format!("island-shot-{}", std::process::id()));
+    let grab = Grab::new();
+    // What is copied meanwhile is not looked at.
+    let (captured, _ignored) = mpsc::channel();
+    let clipboard = clipboard::start(captured, grab.images_first.clone()).ok().expect("a watcher");
+    let (save, _unsaved) = mpsc::channel();
+    let core = Arc::new(Core {
+      history: Mutex::new(History::default()),
+      clip_rev: AtomicU64::new(1),
+      save,
+      clipboard,
+      grab,
+      shelf: Shelf::from_env(),
+      store: Store::new(dir.join("clip")),
+      outbox: Outbox::new(dir.join("out")),
+      bucket: Outbox::new(dir.join("bucket")),
+    });
+    core.grab.arm();
+    let picture = grab::tests::render(&["Marker 4729"], 500, 110);
+    image_captured(&core, Some(picture.clone()), None);
+    assert!(core.history().items.iter().any(|i| i.kind == Kind::Image && i.data.is_some()), "kept at once");
+    for _ in 0..100 {
+      if core.grab.last().is_some() {
+        break;
+      }
+      std::thread::sleep(Duration::from_millis(50));
+    }
+    let last = core.grab.last().expect("a result");
+    assert_eq!((last.ok, last.lines), (true, Some(1)));
+    let kinds = || core.history().items.iter().map(|i| i.kind == Kind::Image).collect::<Vec<_>>();
+    assert_eq!(kinds(), [false, true]);
+    // The same snip arriving again is the same screenshot.
+    image_captured(&core, Some(picture), None);
+    assert_eq!(kinds().iter().filter(|image| **image).count(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+  }
 
   #[test]
   fn names_come_through_uri_encoding() {

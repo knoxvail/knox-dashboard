@@ -171,6 +171,8 @@ function MailRead({ source, email }: { source: "gmail" | "zoho"; email: Email })
               className="field" autoFocus rows={4}
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
+              // nothing written: a press elsewhere puts the box away
+              onBlur={(e) => { if (!replyText.trim() && !e.currentTarget.closest("footer")?.contains(e.relatedTarget as Node)) { setReplying(false); setReplyErr(null); } }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendReply(); }
                 if (e.key === "Escape") { e.stopPropagation(); setReplying(false); setReplyText(""); setReplyErr(null); }

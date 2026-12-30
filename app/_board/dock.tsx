@@ -7,7 +7,7 @@
 //                press it to copy it again, right-click it to pin or remove it
 //   Shelf        everything kept at hand, in one tray: the screenshots, files,
 //                and the last things copied
-//   Grab text    copies the words in a piece of the screen
+//   Screenshot   takes a picture of a piece of the screen, and the words in it
 //
 // The tray drops straight down from the dock and is as wide as it is. The key
 // again, a press anywhere else, or Escape closes it. A file dragged in from
@@ -33,7 +33,7 @@ import { useSound } from "./sound";
 import type { SoundDesk } from "./sound";
 
 const COPIED_MS = 1100; // a row reads "Copied" this long
-const GRAB_MS = 2600; // what Grab text found, on its key
+const GRAB_MS = 2600; // Saved, on the Screenshot key
 const FRESH_MS = 5000; // what was just copied stays lit this long
 const NOTE_MS = 5000; // something that went wrong
 const ASK_MS = 6000; // Clear waits this long for the second press
@@ -173,8 +173,10 @@ function useCopied(island: Island | null, num: number | undefined, say: Say, fai
   };
 }
 
-// The app lays its own picture of the screen over everything and he drags a box
-// on it. What it read comes back in island_rev().grab, under a new number.
+// Windows' own snip opens over everything and a box is dragged on it. The picture
+// lands with the other screenshots and stays on the clipboard, and the words in
+// it land under Copied. What was read comes back in island_rev().grab, under a
+// new number; a picture whose words couldn't be read is still a screenshot.
 function useGrab(island: Island | null, rev: IslandRev | null, say: Say, fail: Say) {
   const [said, flash] = useFlash<string>(GRAB_MS);
   const [waiting, setWaiting] = useState(false);
@@ -190,12 +192,10 @@ function useGrab(island: Island | null, rev: IslandRev | null, say: Say, fail: S
     seen.current = g ? g.seq : null;
     if (before === undefined || !g || g.seq === before) return;
     setWaiting(false);
-    if (g.ok) {
-      const text = typeof g.lines === "number" ? count(g.lines, "line") : "Copied";
-      flash(text);
-      say(text === "Copied" ? text : `Copied ${text}`);
-    } else if (g.reason === "no-text") { flash("No text"); say("No text in that"); }
-    else if (g.reason !== "cancelled") fail("Couldn\u2019t read that. Try again.");
+    if (g.reason === "cancelled") return;
+    if (!g.ok && g.reason !== "no-text") { fail("Couldn\u2019t read the words in that."); return; }
+    flash("Saved");
+    say(g.ok && g.lines ? `Screenshot saved, with ${count(g.lines, "line")} of text` : "Screenshot saved");
   }, [rev, flash, say, fail]);
   const run = () => {
     if (!island) return;
@@ -316,9 +316,9 @@ export const Dock = memo(function Dock() {
             aria-haspopup="dialog" aria-expanded={shown} onClick={() => setOpen((was) => !was)}
           ><Mark name="shelf" /><span>Shelf</span></button>
           <button
-            type="button" className="dock-key" title="Drag a box on the screen to copy the words in it" data-on={grab.waiting || undefined}
+            type="button" className="dock-key" title="Drag a box on the screen. The picture is saved here and ready to paste, and its words go under Copied" data-on={grab.waiting || undefined}
             onClick={() => { setOpen(false); grab.run(); }}
-          ><Mark name="grab" /><span>{grab.said ?? (grab.waiting ? "Drag a box" : "Grab text")}</span></button>
+          ><Mark name="grab" /><span>{grab.said ?? (grab.waiting ? "Drag a box" : "Screenshot")}</span></button>
           <p className="vh" aria-live="polite">{spoken}</p>
         </>
       )}

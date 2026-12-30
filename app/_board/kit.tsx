@@ -270,6 +270,21 @@ export function htmlToText(html: string): string {
 export const isTextField = (el: Element | null): boolean =>
   !!el && ((el.tagName === "INPUT" && (el as HTMLInputElement).type !== "range") || el.tagName === "TEXTAREA" || (el as HTMLElement).isContentEditable);
 
+// When a press last closed something. The click that ends that press closes
+// nothing more, so one press outside goes back one step.
+let dismissedAt = -1e9;
+export const justDismissed = () => performance.now() - dismissedAt < 700;
+
+// For the sheet behind a window: a press on it closes the window. The press has
+// to start there too, so a selection dragged past the edge closes nothing.
+export function useClickOut(close: () => void) {
+  const began = useRef(false);
+  return {
+    onPointerDown: (e: React.PointerEvent) => { began.current = e.target === e.currentTarget; },
+    onClick: (e: React.MouseEvent) => { if (began.current && e.target === e.currentTarget) close(); began.current = false; },
+  };
+}
+
 // Closes what a key opened, on Escape or a press outside `box` (and outside
 // `beside`, where the keys that opened it are somewhere else). Escape goes no
 // further, so the board does not also put back the box that fills it.
@@ -280,7 +295,7 @@ export function useDismiss(open: boolean, box: RefObject<HTMLElement>, close: ()
     if (!open) return;
     const onDown = (e: PointerEvent) => {
       const at = e.target as Node;
-      if (box.current && !box.current.contains(at) && !beside?.current?.contains(at)) latest.current();
+      if (box.current && !box.current.contains(at) && !beside?.current?.contains(at)) { dismissedAt = performance.now(); latest.current(); }
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); latest.current(); } };
     document.addEventListener("pointerdown", onDown, true);

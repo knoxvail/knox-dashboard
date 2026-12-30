@@ -305,7 +305,7 @@ page remembers where each slider was left. To change where one starts, edit its
 
 ## The dock's tools
 
-At the left of the deck are the last three screenshots, Shelf and Grab text.
+At the left of the deck are the last three screenshots, Shelf and Screenshot.
 Shelf opens one tray with the screenshots, the files and the copied text in it.
 The page draws all of it (`app/_board/dock.tsx`); this app does the work, in
 `src-tauri/src/island/`. They exist only in the app. The page first asks for
@@ -330,10 +330,11 @@ the page, does not answer as it should, and the page leaves them out.
   and hands it over (`bucket_put`), and the app writes it to its `bucket` folder
   and starts the drag (`bucket_drag`). It is kept as long as a screenshot is,
   and marked as coming from the web, as a browser marks a download.
-- **Grab text.** Opens Windows' own snip overlay, the one Win+Shift+S opens,
-  and waits 60 seconds for the snip. Windows' own text recognition reads it,
-  in the languages of the Windows profile, and the text goes on the clipboard
-  and into the history. The snip itself is not kept. Windows installs the
+- **Screenshot** (`grab_text`). Opens Windows' own snip overlay, the one
+  Win+Shift+S opens, and waits 60 seconds for the snip. The picture is kept with
+  the other screenshots and stays on the clipboard, ready to paste. Windows' own
+  text recognition reads it at twice its size, in the languages of the Windows
+  profile, and the words go into the history as copied text. Windows installs the
   recognizer with each language (Settings > Time & language > Language & region).
 - **Shelf.** A folder for files kept at hand, `%USERPROFILE%\Shelf`, made on
   first start. The page shows it with the three newest files in Downloads.

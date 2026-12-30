@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
-import { CheckIcon, Icon } from "./kit";
+import { CheckIcon, Icon, useClickOut } from "./kit";
 import type { Task, ChecklistItem, Project, SavedLink, ActionItem, Event } from "./kit";
 
 // ---- Saved reference links ("label|url" per line) -------------------------
@@ -345,8 +345,9 @@ export function ActionPlanModal({ action, onClose, onComplete, onSaveScratch }: 
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
+  const clickOut = useClickOut(onClose);
   return createPortal(
-    <div className="scrim" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="scrim" {...clickOut}>
       <div role="dialog" aria-modal="true" aria-label={`Plan: ${action.title}`} className="win win--full">
         <div className="win-head plan-head">
           <div className="plan-id">
@@ -568,8 +569,9 @@ export function ProjectModal({ project, list, onClose, onAddItem, onDeleteItem, 
   const total = project.items.length;
   const done = project.items.filter(it => it.checked).length;
 
+  const clickOut = useClickOut(onClose);
   return createPortal(
-    <div className="scrim" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="scrim" {...clickOut}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={onDialogKeyDown} className="win win--full">
         {/* head: the name (click it to rename), focus, close */}
         <div className="win-head">
@@ -769,8 +771,9 @@ export function ClientNoteModal({ client, onClose, onSaveNotes, onEditTitle }: {
     setEditingTitle(false);
   };
 
+  const clickOut = useClickOut(close);
   return createPortal(
-    <div className="scrim" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
+    <div className="scrim" {...clickOut}>
       <div role="dialog" aria-modal="true" aria-label={`Notes for ${client.title}`} className="win win--narrow">
         <div className="win-head">
           {editingTitle ? (
@@ -833,8 +836,9 @@ export function EventEditModal({ event, onClose, onSave, onDelete }: {
   // why Save is off, said on the button itself
   const saveHint = canSave || saving ? undefined : isTemp ? "This event is still being saved" : "Give it a name and a date first";
 
+  const clickOut = useClickOut(onClose);
   return createPortal(
-    <div className="scrim" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="scrim" {...clickOut}>
       <div role="dialog" aria-modal="true" aria-label="Edit event" className="win win--narrow">
         <div className="win-head">
           <h2 className="win-title">Edit event</h2>

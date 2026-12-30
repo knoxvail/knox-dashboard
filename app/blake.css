@@ -7,18 +7,17 @@
    class it adjusts. */
 
 /* ---- The bucket -------------------------------------------------------------
-   One faint box per item: what it is, how long ago, and New. With a mouse the
+   One small box per item: what it is, how long ago, and New. A press looks at it. With a mouse the
    remove key takes the age's place on hover and focus. */
-[data-pane="blake"] .bk-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: start; min-width: 0; border: 1px solid var(--rim-item); background-color: var(--fill-item); }
+[data-pane="blake"] .bk-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: start; min-width: 0; border: 1px solid var(--rim-item); background-color: var(--fill-item); cursor: pointer; transition: border-color var(--dur-micro) var(--ease-out); }
+[data-pane="blake"] .bk-item:not(.skeleton):hover { border-color: var(--color-rule-3); }
 [data-pane="blake"] .bk-item.skeleton { height: calc(var(--text-md) * 1.35 + var(--space-xs) * 2 + 2px); background-color: var(--color-wash-2); }
-[data-pane="blake"] .bk-what { grid-column: 1; grid-row: 1; display: grid; gap: var(--space-xs); min-width: 0; padding: var(--space-xs); }
-[data-pane="blake"] .bk-note { margin: 0; max-width: none; font-size: var(--text-md); line-height: 1.35; color: var(--color-ink); white-space: pre-line; overflow-wrap: anywhere; }
-[data-pane="blake"]:not(.is-open) .bk-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-/* a picture shows itself: one takes the width, more stand side by side */
-[data-pane="blake"] .bk-pics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--stack); }
-[data-pane="blake"] .bk-pics[data-n="1"] { grid-template-columns: minmax(0, 1fr); }
-[data-pane="blake"] .bk-pics[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-[data-pane="blake"] .bk-pic { display: block; height: 6rem; overflow: hidden; border: 1px solid var(--rim-item); background-color: var(--color-wash); color: var(--color-ink-2); transition: border-color var(--dur-micro) var(--ease-out); }
+[data-pane="blake"] .bk-what { grid-column: 1; grid-row: 1; display: grid; gap: var(--space-2xs); min-width: 0; padding: var(--space-2xs) var(--space-xs); }
+[data-pane="blake"] .bk-note { justify-self: start; margin: 0; max-width: none; padding: 0; border: 0; background: none; font: 400 var(--text-md)/1.35 var(--font-body); color: var(--color-ink); text-align: left; white-space: pre-line; overflow-wrap: anywhere; cursor: pointer; }
+[data-pane="blake"]:not(.is-open) :is(.bk-note, .bk-name) > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+/* a picture is a thumbnail, and shows whole in the viewer */
+[data-pane="blake"] .bk-pics { display: flex; flex-wrap: wrap; gap: var(--stack); }
+[data-pane="blake"] .bk-pic { display: block; width: 3.25rem; height: 2.25rem; overflow: hidden; border: 1px solid var(--rim-item); background-color: var(--color-wash); color: var(--color-ink-2); transition: border-color var(--dur-micro) var(--ease-out); }
 [data-pane="blake"] .bk-pic:hover { border-color: var(--color-ink-2); }
 [data-pane="blake"] .bk-pic img { width: 100%; height: 100%; object-fit: cover; }
 [data-pane="blake"] [data-file] { cursor: grab; user-select: none; touch-action: pan-y; }
@@ -26,11 +25,11 @@
 /* anything else reads by its name */
 [data-pane="blake"] .bk-names { display: grid; gap: var(--space-2xs); min-width: 0; }
 [data-pane="blake"] .bk-names > li { display: flex; min-width: 0; }
-[data-pane="blake"] .bk-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-md); line-height: 1.35; color: var(--color-ink); text-decoration: underline; text-decoration-color: var(--color-rule-3); text-underline-offset: 0.2em; }
+[data-pane="blake"] .bk-name { max-width: 100%; padding: 0; border: 0; background: none; text-align: left; overflow-wrap: anywhere; font-size: var(--text-md); line-height: 1.35; color: var(--color-ink); text-decoration: underline; text-decoration-color: var(--color-rule-3); text-underline-offset: 0.2em; }
 [data-pane="blake"] .bk-name:hover { text-decoration-color: var(--color-ink-2); }
 [data-pane="blake"] .bk-rest { justify-self: start; padding: var(--space-2xs) 0; border: 0; background: none; color: var(--color-soft); font: 400 1rem/1.3 var(--font-body); cursor: pointer; }
 [data-pane="blake"] .bk-rest:hover { color: var(--color-ink); }
-[data-pane="blake"] .bk-meta { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-3xs); margin: 0; max-width: none; padding: var(--space-xs) var(--space-xs) var(--space-xs) 0; white-space: nowrap; }
+[data-pane="blake"] .bk-meta { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-3xs); margin: 0; max-width: none; padding: var(--space-2xs) var(--space-xs) var(--space-2xs) 0; white-space: nowrap; }
 [data-pane="blake"] .bk-meta time { font-family: var(--font-display); font-size: var(--text-md); line-height: 1.35; font-variant-numeric: lining-nums; color: var(--color-muted); }
 [data-pane="blake"] .bk-new { font-size: var(--text-xs); font-weight: 500; line-height: 1.3; color: var(--color-accent); }
 [data-pane="blake"] .bk-x { grid-column: 3; grid-row: 1; margin: var(--space-2xs) var(--space-2xs) 0 0; }
@@ -39,13 +38,31 @@
   .js [data-pane="blake"]:not(.is-open) .bk-item:hover .bk-meta,
   .js [data-pane="blake"]:not(.is-open) .bk-item:focus-within .bk-meta { visibility: hidden; }
 }
-/* Opened, pictures are larger, a note shows whole at a reading measure, and the
+/* Opened, pictures are a little larger, a note shows whole at a reading measure, and the
    remove key stays up. */
-[data-pane="blake"].is-open .bk-pics { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
-[data-pane="blake"].is-open .bk-pic { height: 11rem; }
+[data-pane="blake"].is-open .bk-pic { width: 5.5rem; height: 3.75rem; }
 [data-pane="blake"].is-open .bk-note { max-width: 72ch; }
-[data-pane="blake"].is-open .bk-name { white-space: normal; overflow-wrap: anywhere; }
 .js [data-pane="blake"].is-open .bk-x { opacity: 1; }
+
+/* The viewer: a window as big as what is in it needs, the name at the top and
+   what can be done with it at the foot. */
+.win.look { width: min(36rem, 100%); }
+.win.look--big { width: min(72rem, 100%); }
+.look .look-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.look .look-age { flex: none; font-size: var(--text-sm); color: var(--color-muted); }
+.look .look-note { flex: none; max-width: 72ch; max-height: 11rem; margin: 0; padding: var(--space-sm) var(--space-md); overflow-y: auto; font-size: var(--text-md); line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.look .look-stage { display: grid; flex: 0 1 auto; min-height: 0; place-items: center; overflow: auto; background-color: var(--color-wash); }
+.look .look-note + .look-stage { border-top: 1px solid var(--glass-rim); }
+.look .look-pic { display: block; cursor: grab; user-select: none; touch-action: pan-y; }
+.look .look-pic:active, .look .look-drag:active { cursor: grabbing; }
+.look .look-pic img { display: block; max-width: 100%; max-height: 68dvh; object-fit: contain; }
+.look video { display: block; max-width: 100%; max-height: 68dvh; }
+.look audio { width: calc(100% - var(--space-md) * 2); margin: var(--space-md); }
+.look .look-pdf { display: block; width: 100%; height: 72dvh; border: 0; background-color: var(--color-paper-2); }
+.look .look-text { justify-self: stretch; margin: 0; padding: var(--space-md); font: 400 var(--text-md)/1.5 var(--font-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+.look .look-say { max-width: 60ch; margin: 0; padding: var(--space-lg) var(--space-md); font-size: var(--text-md); line-height: 1.5; color: var(--color-ink-2); overflow-wrap: anywhere; }
+.look .look-drag { cursor: grab; user-select: none; touch-action: none; }
+.look .look-count { font-size: var(--text-md); font-variant-numeric: tabular-nums; color: var(--color-ink-2); }
 
 /* the head counts what came in since the box was last opened */
 [data-pane="blake"] .bk-count { margin-right: var(--space-xs); font-size: var(--text-sm); font-weight: 500; line-height: 1; white-space: nowrap; color: var(--color-accent); }
