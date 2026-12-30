@@ -9,6 +9,7 @@ import { TodayPane } from "./_board/today";
 import { MailPane, type MailState } from "./_board/mail";
 import { CalendarPane, eventNote, useCalendar, type CalEvent } from "./_board/calendar";
 import { MapStage } from "./_board/map";
+import type { MapRef } from "./_board/map";
 import { ActionPlanModal, ClientNoteModal, ProjectModal, serializeLinks } from "./_board/windows";
 import { BucketPane, useBucket } from "./_board/bucket";
 import { keyClick } from "./_board/sound";
@@ -362,13 +363,15 @@ function Dashboard() {
   // Global undo stack. Every mutation pushes an inverse closure; Ctrl/Cmd+Z pops
   // and runs the most recent one. Capped so it can't grow without bound.
   const undoStack = useRef<{ label: string; run: () => Promise<void> }[]>([]);
+  const [undoNext, setUndoNext] = useState<string | null>(null); // what the map's Undo key would undo
   // It hands back a way to take the step off again, for when the same step is
   // undone another way (a toast's Undo key).
   const pushUndo = useCallback((label: string, run: () => Promise<void>) => {
     const step = { label, run };
     undoStack.current.push(step);
     if (undoStack.current.length > 40) undoStack.current.shift();
-    return () => { undoStack.current = undoStack.current.filter(s => s !== step); };
+    setUndoNext(label);
+    return () => { undoStack.current = undoStack.current.filter(s => s !== step); setUndoNext(undoStack.current.at(-1)?.label ?? null); };
   }, []);
 
   // The bucket, where files land: its list, New, adds and removes. It reads
@@ -432,6 +435,7 @@ function Dashboard() {
   }, [toast]);
   const undoLast = useCallback(async () => {
     const item = undoStack.current.pop();
+    setUndoNext(undoStack.current.at(-1)?.label ?? null);
     if (!item) { toast("Nothing to undo"); return; }
     try { await item.run(); toast(`Undid: ${item.label}`); }
     catch { toast("Undo failed"); }
@@ -608,7 +612,7 @@ function Dashboard() {
       try {
         const res = await fetch("/api/notion", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "setScratch", id, scratch: text }),
+          body: JSON.stringify({ action: "setFinish", id, finish: text }),
         });
         if (!res.ok) return false;
       } catch { return false; }
@@ -621,29 +625,144 @@ function Dashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [goals, toast, pushUndo]);
 
-  // A project put under a goal by hand (null is under none). It is kept with the
-  // row, so the map has his word for it and stops guessing.
-  const placing = useRef<Promise<boolean>>(Promise.resolve(true)); // one save at a time, so the last goal pressed is the one kept
-  const placeProject = useCallback(async (id: string, goalId: string | null) => {
-    const p = longTerm.find(x => x.id === id);
-    const goal = goalId ? goals.find(g => g.id === goalId)?.title.trim() : "none";
-    if (!p || !goal || id.startsWith("temp-") || (p.under || "") === goal) return;
-    const prev = p.under || "";
+  // What sits inside what on the map. A goal, a project or one of Today's rows keeps
+  // the line for it with its own row. A step lives in its project's list, so it moves
+  // from list to list, and becomes a project of its own when it is put anywhere else.
+  const placing = useRef<Promise<boolean>>(Promise.resolve(true)); // one save at a time, so the last place chosen is the one kept
+  const send = (body: Record<string, unknown>) => fetch("/api/notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const placeRow = async (id: string, title: string, prev: string, under: string) => {
+    if (prev === under) return true;
     // from: only a row still showing that is changed, so a late failure leaves a newer choice alone
-    const show = (under: string, from?: string) =>
-      setLongTerm(cur => cur.map(x => (x.id === id && (from === undefined || (x.under || "") === from) ? { ...x, under } : x)));
-    const put = (under: string) => {
-      show(under);
-      placing.current = placing.current.then(() => fetch("/api/notion", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "placeUnder", id, goal: under }),
-      })).then(res => res.ok, () => false);
+    const show = (to: string, from?: string) => {
+      const set = <T extends { id: string; under?: string }>(rows: T[]) => rows.map(x => (x.id === id && (from === undefined || (x.under || "") === from) ? { ...x, under: to } : x));
+      setGoals(set); setLongTerm(set); setShortTerm(set); setActions(set);
+    };
+    const put = (to: string) => {
+      show(to);
+      placing.current = placing.current.then(() => send({ action: "placeUnder", id, goal: to })).then(async res => {
+        if (!res.ok) return false;
+        const { scratch } = await res.json().catch(() => ({}));
+        if (typeof scratch === "string") setActions(cur => cur.map(a => (a.id === id ? { ...a, scratch } : a)));
+        return true;
+      }).catch(() => false);
       return placing.current;
     };
-    if (!(await put(goal))) { show(prev, goal); toast("Couldn’t save where that project goes. It is back where it was"); return; }
-    pushUndo(`put “${undoClip(p.title)}” under ${goalId ? `“${undoClip(goal)}”` : "no goal"}`, async () => { if (!(await put(prev))) { show(goal, prev); throw new Error(); } });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [longTerm, goals, toast, pushUndo]);
+    if (!(await put(under))) { show(prev, under); return false; }
+    pushUndo(`move “${undoClip(title)}”`, async () => { if (!(await put(prev))) { show(under, prev); throw new Error(); } });
+    return true;
+  };
+  // a step off one list, and the way to put it back where it was
+  const liftStep = (projectId: string, itemId: string) => {
+    const items = findProject(projectId)?.items ?? [], at = items.findIndex(it => it.id === itemId), step = items[at];
+    if (!step) return null;
+    patchProject(projectId, p => ({ ...p, items: p.items.filter(it => it.id !== itemId) }));
+    return { step, after: items[at - 1]?.id, back: () => patchProject(projectId, p => (p.items.some(it => it.id === itemId) ? p : { ...p, items: [...p.items.slice(0, at), step, ...p.items.slice(at)] })) };
+  };
+  // stored again under a new id, so the rows are read again
+  const restoreStep = async (projectId: string, step: ChecklistItem, after?: string) => {
+    const res = await send({ action: "restoreItem", projectId, after, text: step.text || "Untitled", checked: step.checked, priority: step.priority });
+    if (!res.ok) throw new Error();
+    await fetchTasks();
+  };
+  // a step made into a project, which can hold things
+  const stepToProject = async (projectId: string, itemId: string, under: string): Promise<{ id: string; title: string } | null> => {
+    const lifted = liftStep(projectId, itemId);
+    if (!lifted) return null;
+    const { step, after, back } = lifted, title = step.text || "Untitled", temp = `temp-out-${Date.now()}`;
+    setLongTerm(cur => [...cur, { id: temp, title, items: [], priority: step.priority, under }]);
+    const res = await send({ action: "extractItem", projectId, itemId, text: title, priority: step.priority, under }).catch(() => null);
+    const id = res?.ok ? (await res.json().catch(() => ({}))).id : null;
+    if (!id) { setLongTerm(cur => cur.filter(p => p.id !== temp)); back(); return null; }
+    setLongTerm(cur => cur.map(p => (p.id === temp ? { ...p, id } : p)));
+    pushUndo(`move “${undoClip(title)}”`, async () => {
+      setLongTerm(cur => cur.filter(p => p.id !== id)); back();
+      await restoreStep(projectId, step, after); await send({ id, action: "complete" });
+    });
+    return { id, title };
+  };
+  const stepToList = async (projectId: string, itemId: string, toId: string) => {
+    const lifted = liftStep(projectId, itemId);
+    if (!lifted) return false;
+    const { step, after, back } = lifted, temp = `temp-in-${Date.now()}`;
+    patchProject(toId, p => ({ ...p, items: [...p.items, { ...step, id: temp }] }));
+    const res = await send({ action: "addChecklistItem", projectId: toId, text: step.text || "Untitled", checked: step.checked, priority: step.priority }).catch(() => null);
+    const id = res?.ok ? (await res.json().catch(() => ({}))).item?.id : null;
+    if (!id) { patchProject(toId, p => ({ ...p, items: p.items.filter(it => it.id !== temp) })); back(); return false; }
+    patchProject(toId, p => ({ ...p, items: p.items.map(it => (it.id === temp ? { ...it, id } : it)) }));
+    await send({ action: "deleteChecklistItem", itemId }).catch(() => null);
+    pushUndo(`move “${undoClip(step.text)}”`, async () => {
+      patchProject(toId, p => ({ ...p, items: p.items.filter(it => it.id !== id) })); back();
+      await restoreStep(projectId, step, after); await send({ action: "deleteChecklistItem", itemId: id });
+    });
+    return true;
+  };
+  // Several steps that were one move for him are one to undo.
+  const asOne = async (label: string, work: () => Promise<boolean>, said?: string) => {
+    const before = undoStack.current.at(-1), ok = await work();
+    const steps = undoStack.current.splice(before ? undoStack.current.lastIndexOf(before) + 1 : 0);
+    if (!ok) { for (const s of steps.reverse()) await s.run().catch(() => {}); setUndoNext(undoStack.current.at(-1)?.label ?? null); toast("Couldn’t save that. It is back where it was"); return false; }
+    if (!steps.length) return true;
+    const run = async () => { for (const s of [...steps].reverse()) await s.run(); };
+    const off = pushUndo(label, run);
+    if (said) toast(said, () => { off(); run().then(() => toast(`Undid: ${label}`), () => toast("Undo failed")); });
+    return true;
+  };
+  const nameOf = (r: MapRef) => (r.kind === "item" ? findProject(r.owner!)?.items.find(it => it.id === r.id)?.text : r.kind === "goal" ? goals.find(g => g.id === r.id)?.title : r.kind === "action" ? actions.find(a => a.id === r.id)?.title : findProject(r.id)?.title) || "Untitled";
+  const isNew = (r: MapRef | null) => !!r && (r.id.startsWith("temp-") || !!r.owner?.startsWith("temp-"));
+  // the line that says a thing is inside this one. A step has to become a project first
+  const lineFor = async (into: MapRef | null): Promise<string | null> => {
+    if (!into) return "none";
+    if (into.kind === "goal") return nameOf(into).trim();
+    const at = into.kind === "item" ? await stepToProject(into.owner!, into.id, `${nameOf({ kind: "project", id: into.owner! })} #${into.owner}`) : { id: into.id, title: nameOf(into) };
+    return at && `${at.title.trim()} #${at.id}`;
+  };
+  const moveInside = async (what: MapRef, into: MapRef | null) => {
+    if (isNew(what) || isNew(into)) { toast("That one is still being saved. Try again in a second"); return; }
+    if (what.kind === "item" && into?.kind === "project" && into.id === what.owner) return; // it is there already
+    const name = undoClip(nameOf(what)), where = into && undoClip(nameOf(into));
+    await asOne(where ? `put “${name}” in “${where}”` : `detach “${name}”`, async () => {
+      const line = await lineFor(into);
+      if (!line) return false;
+      if (what.kind !== "item") {
+        const row = [...goals, ...longTerm, ...actions].find(x => x.id === what.id) as { under?: string } | undefined;
+        return placeRow(what.id, nameOf(what), row?.under || "", line);
+      }
+      if (!into || into.kind === "goal") return !!(await stepToProject(what.owner!, what.id, line));
+      return stepToList(what.owner!, what.id, line.slice(line.lastIndexOf("#") + 1));
+    }, where ? `“${name}” is in “${where}”` : `“${name}” stands on its own`);
+  };
+  // a queue row let go on the map: a single task becomes a step, one with steps of its own stays whole
+  const fileFromQueue = async (taskId: string, into: MapRef | null) => {
+    const t = shortTerm.find(x => x.id === taskId);
+    if (!t || isNew({ kind: "project", id: taskId })) return;
+    if (!into) { moveTask(taskId, "Long Term"); return; }
+    if (into.kind === "project" && !t.items.length) { mergeInto(into.id, taskId); return; }
+    const where = undoClip(nameOf(into));
+    await asOne(`put “${undoClip(t.title)}” in “${where}”`, async () => {
+      const line = await lineFor(into);
+      if (!line || !(await placeRow(taskId, t.title, t.under || "", line))) return false;
+      await moveTask(taskId, "Long Term");
+      return true;
+    }, `“${undoClip(t.title)}” is in “${where}”`);
+  };
+  // something new, made inside what is chosen on the map
+  const addInside = async (title: string, into: MapRef | null) => {
+    if (!into) { await addProject(title); return; }
+    if (into.kind === "project") { await addChecklistItem(into.id, title); return; }
+    await asOne(`add “${undoClip(title)}”`, async () => {
+      const line = await lineFor(into);
+      if (!line) return false;
+      if (into.kind === "goal") await addProject(title, line);
+      else {
+        const id = line.slice(line.lastIndexOf("#") + 1), res = await send({ action: "addChecklistItem", projectId: id, text: title }).catch(() => null);
+        const made = res?.ok ? (await res.json().catch(() => ({}))).item?.id : null;
+        if (!made) return false;
+        setLongTerm(cur => cur.map(p => (p.id === id ? { ...p, items: [...p.items, { id: made, text: title, checked: false }] } : p)));
+        pushUndo("add", async () => { await send({ action: "deleteChecklistItem", itemId: made }); });
+      }
+      return true;
+    });
+  };
 
   // High priority. Shift-click marks a dot on the map and all it holds, so this takes
   // a list of rows. Goals, projects and Today's rows keep the mark in Notion's
@@ -983,14 +1102,14 @@ function Dashboard() {
   };
 
   // A Long Term "project" is a Notion page (Status=Long Term) that starts empty.
-  const addProject = async (title: string) => {
+  const addProject = async (title: string, under?: string) => {
     const tempId = `temp-${Date.now()}`;
-    setLongTerm(prev => [...prev, { id: tempId, title, items: [] }]);
+    setLongTerm(prev => [...prev, { id: tempId, title, items: [], under }]);
     try {
       const res = await fetch("/api/notion", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, status: "Long Term" }),
+        body: JSON.stringify({ title, status: "Long Term", under }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -1722,7 +1841,7 @@ function Dashboard() {
                     ) : longTerm.map(p => <ProjectRow key={p.id} project={p} onOpen={handleOpenProject} onMerge={mergeInto} onFlag={flagOnMap} />)}
                   </div>
                   <div className="pane-foot">
-                    <AddTaskInput onAdd={addProject} placeholder="New project" />
+                    <AddTaskInput onAdd={(t) => addProject(t)} placeholder="New project" />
                   </div>
                 </div>
               )}
@@ -1736,8 +1855,8 @@ function Dashboard() {
           goals={goals} projects={longTerm} actions={actions}
           loading={loading} vault={vault}
           onOpenProject={handleOpenProject} onOpenAction={handleOpenAction}
-          onSaveFinish={saveGoalFinish} onPlace={placeProject} onFlag={flagOnMap} onAddProject={addProject}
-          onFile={mergeInto} onStore={(id) => moveTask(id, "Long Term")}
+          onSaveFinish={saveGoalFinish} onMove={moveInside} onFlag={flagOnMap} onAdd={addInside}
+          onFile={fileFromQueue} undoNext={undoNext} onUndo={undoLast}
           onToQueue={(id) => moveTask(id, "Short Term")} onExtract={extractChecklistItem}
         />
 

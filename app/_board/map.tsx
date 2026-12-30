@@ -4,10 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ExpandButton, Icon, Star, canvasInk, inkAlpha, noteUrl } from "./kit";
 import type { ActionItem, CanvasInk, Goal, Project } from "./kit";
 
-// The map: goals on a ring round the centre, each project hung off the goal
-// Knox put it under, each step off its project. Where he hasn't said, the map
-// guesses from shared words and dashes the line. It is the one open box on
-// the board. Queue rows are dropped onto it, and its nodes are dragged back.
+// The map: what sits inside what. Goals and projects hang off the centre or off
+// each other, steps off their project. One rule moves everything: let a thing go
+// on another and it goes inside it, with all it holds; Detach takes it out again.
+// Where Knox hasn't said, the map guesses from shared words and dashes the line.
+// Queue rows are dropped onto it, and its nodes are dragged back.
+
+// one thing on the map, for the board to act on. owner is the project a step is in
+export type MapRef = { kind: "goal" | "project" | "action" | "item"; id: string; owner?: string };
 
 type MapNode = {
   id: string; kind: "root" | "goal" | "project" | "action" | "item";
@@ -16,6 +20,8 @@ type MapNode = {
   guess?: boolean; // hung there by the words it shares, not by hand
   glow?: boolean;  // high priority, by his mark
 };
+const refOf = (n: MapNode): MapRef | null =>
+  n.kind === "root" ? null : n.kind === "item" ? { kind: "item", id: n.id.slice(4), owner: n.refId } : { kind: n.kind, id: n.refId! };
 type MapEdge = { a: number; b: number; rest: number; guess: boolean };
 type Graph = { nodes: MapNode[]; edges: MapEdge[] };
 
@@ -38,16 +44,20 @@ function buildGraph(goals: Goal[], projects: Project[], actions: ActionItem[]): 
 
   add({ id: "root", kind: "root", label: "Knox", r: 11, x: 0, y: 0, vx: 0, vy: 0 });
   const names = goals.map(g => new Set(mapTokens(g.title))), notes = goals.map(g => new Set(mapTokens(g.notes || "")));
-  goals.forEach((g, i) => {
-    const ang = (i / Math.max(goals.length, 1)) * Math.PI * 2 - Math.PI / 2;
-    add({ id: g.id, kind: "goal", label: g.title, r: 8, x: Math.cos(ang) * 150, y: Math.sin(ang) * 150, vx: 0, vy: 0, refId: g.id, glow: g.priority });
-    link("root", g.id, 160);
-  });
   // Where a thing hangs. His own word on it comes first. Failing that the map
   // guesses: a word shared with a goal's name is enough, or two shared with the
-  // note on it, since one word in a long note is chance. The rest hang off the centre.
+  // note on it, since one word in a long note is chance. The rest hang off the centre,
+  // and so does what was inside a project that has left the map.
+  const said = (under: string | undefined) => {
+    if (!under) return undefined;
+    if (plain(under) === "none") return "root";
+    const goal = goals.find(g => plain(g.title) === plain(under));
+    if (goal) return goal.id;
+    const id = / #(\S+)$/.exec(under)?.[1];
+    return id && (projects.some(p => p.id === id) ? `prj-${id}` : "root");
+  };
   const home = (under: string | undefined, text: string): { id: string; guess: boolean } => {
-    const put = under && (plain(under) === "none" ? "root" : goals.find(g => plain(g.title) === plain(under))?.id);
+    const put = said(under);
     if (put) return { id: put, guess: false };
     const words = [...new Set(mapTokens(text))];
     let best = "root", top = 1;
@@ -57,20 +67,45 @@ function buildGraph(goals: Goal[], projects: Project[], actions: ActionItem[]): 
     });
     return { id: best, guess: true };
   };
-  projects.forEach((p, i) => {
-    const { id: parent, guess } = home(p.under, p.title + " " + p.items.map(it => it.text).join(" "));
-    const pi = idx.get(parent) ?? 0;
-    const px = nodes[pi].x, py = nodes[pi].y;
+  const at = new Map<string, { id: string; guess: boolean }>();
+  goals.forEach(g => at.set(g.id, { id: said(g.under) ?? "root", guess: false }));
+  projects.forEach(p => at.set(`prj-${p.id}`, home(p.under, p.title + " " + p.items.map(it => it.text).join(" "))));
+  // two things each inside the other (moved in two windows at once) would hang off nothing
+  at.forEach((_, id) => {
+    const seen = new Set<string>();
+    for (let x = id; x !== "root"; x = at.get(x)?.id ?? "root") {
+      if (seen.has(x)) { at.set(id, { id: "root", guess: false }); break; }
+      seen.add(x);
+    }
+  });
+  const inside = new Map<string, number>();
+  at.forEach(({ id }) => inside.set(id, (inside.get(id) ?? 0) + 1));
+  const rings = goals.filter(g => at.get(g.id)!.id === "root").length;
+  let ringed = 0;
+  const addGoal = (g: Goal) => {
+    const parent = at.get(g.id)!.id, from = nodes[idx.get(parent)!], top = parent === "root";
+    const ang = ((top ? ringed++ : idx.size) / Math.max(rings, 1)) * Math.PI * 2 - Math.PI / 2, far = top ? 150 : 90;
+    add({ id: g.id, kind: "goal", label: g.title, r: top ? 8 : 7, x: from.x + Math.cos(ang) * far, y: from.y + Math.sin(ang) * far, vx: 0, vy: 0, parentId: parent, refId: g.id, glow: g.priority });
+    link(parent, g.id, top ? 160 : 110);
+  };
+  const addProject = (p: Project, i: number) => {
+    const id = `prj-${p.id}`, { id: parent, guess } = at.get(id)!, from = nodes[idx.get(parent)!], px = from.x, py = from.y;
     add({
-      id: `prj-${p.id}`, kind: "project", label: p.title, r: 5.5 + Math.min(p.items.length, 8) * 0.4,
+      id, kind: "project", label: p.title, r: 5.5 + Math.min(p.items.length + (inside.get(id) ?? 0), 8) * 0.4,
       x: px + Math.cos(i * 2.1) * 80, y: py + Math.sin(i * 2.1) * 80, vx: 0, vy: 0, parentId: parent, refId: p.id, guess, glow: p.priority,
     });
-    link(parent, `prj-${p.id}`, parent === "root" ? 200 : 95, guess);
+    link(parent, id, parent === "root" ? 200 : from.kind === "goal" ? 95 : 78, guess);
     p.items.forEach((it, j) => {
-      add({ id: `itm-${it.id}`, kind: "item", label: it.text || "Untitled", r: 2.6, done: it.checked, x: px + Math.cos(j) * 120, y: py + Math.sin(j) * 120, vx: 0, vy: 0, parentId: `prj-${p.id}`, refId: p.id, glow: it.priority });
-      link(`prj-${p.id}`, `itm-${it.id}`, 42);
+      add({ id: `itm-${it.id}`, kind: "item", label: it.text || "Untitled", r: 2.6, done: it.checked, x: px + Math.cos(j) * 120, y: py + Math.sin(j) * 120, vx: 0, vy: 0, parentId: id, refId: p.id, glow: it.priority });
+      link(id, `itm-${it.id}`, 42);
     });
-  });
+  };
+  // from the centre outwards, so whatever holds a thing is there before it
+  for (let left = at.size, was = -1; left && left !== was;) {
+    was = left;
+    goals.forEach(g => { if (!idx.has(g.id) && idx.has(at.get(g.id)!.id)) { addGoal(g); left--; } });
+    projects.forEach((p, i) => { if (!idx.has(`prj-${p.id}`) && idx.has(at.get(`prj-${p.id}`)!.id)) { addProject(p, i); left--; } });
+  }
   actions.forEach((a, i) => {
     const { id: parent, guess } = home(a.under, a.title);
     add({ id: `act-${a.id}`, kind: "action", label: a.title, r: 4.5, done: a.done, x: Math.cos(i * 2.4) * 220, y: Math.sin(i * 2.4) * 220, vx: 0, vy: 0, parentId: parent, refId: a.id, glow: a.priority });
@@ -94,15 +129,12 @@ const CHARGE: Record<MapNode["kind"], number> = { root: 2, goal: 2.4, project: 1
 
 // One step of the layout: every pair pushes apart, every link pulls to its
 // length. `heat` scales the forces, so a cooled graph holds still.
-function step(g: Graph, heat: number, heldId: string | null) {
+function step(g: Graph, heat: number) {
   const { nodes, edges } = g;
   const root = nodes[0];
   if (root) { root.x = 0; root.y = 0; root.vx = 0; root.vy = 0; }
-  // a project being carried pushes nothing away, so the goals hold still for it
-  const carried = heldId ? nodes.find(n => n.id === heldId && n.kind === "project") : undefined;
   for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
     const a = nodes[i], b = nodes[j];
-    if (carried && (a === carried || b === carried)) continue;
     let dx = b.x - a.x, dy = b.y - a.y;
     let d2 = dx * dx + dy * dy;
     if (d2 < 1) { d2 = 1; dx = 1; dy = 0; }
@@ -125,7 +157,6 @@ function step(g: Graph, heat: number, heldId: string | null) {
   }
   for (const n of nodes) {
     if (n.kind === "root") continue;
-    if (n.id === heldId) { n.vx = 0; n.vy = 0; continue; }
     n.vx *= 0.82; n.vy *= 0.82;
     const sp = Math.hypot(n.vx, n.vy);
     if (sp > 5) { n.vx = (n.vx / sp) * 5; n.vy = (n.vy / sp) * 5; }
@@ -135,7 +166,7 @@ function step(g: Graph, heat: number, heldId: string | null) {
 // Run the layout to rest before anything is drawn, so the map arrives settled.
 function settle(g: Graph, rounds: number, from = 1) {
   let heat = from;
-  for (let i = 0; i < rounds; i++) { step(g, heat, null); heat *= 0.992; }
+  for (let i = 0; i < rounds; i++) { step(g, heat); heat *= 0.992; }
   for (const n of g.nodes) { n.vx = 0; n.vy = 0; }
 }
 
@@ -218,7 +249,7 @@ function DoneWhen({ goal, onSave }: { goal: Goal; onSave: (id: string, text: str
 
 export function MapStage({
   open, onToggle, goals, projects, actions, loading, vault,
-  onOpenProject, onOpenAction, onSaveFinish, onPlace, onFlag, onAddProject, onFile, onStore, onToQueue, onExtract,
+  onOpenProject, onOpenAction, onSaveFinish, onMove, onFlag, onAdd, onFile, onToQueue, onExtract, undoNext, onUndo,
 }: {
   open: boolean; onToggle: () => void;
   goals: Goal[]; projects: Project[]; actions: ActionItem[];
@@ -227,20 +258,20 @@ export function MapStage({
   onOpenProject: (id: string) => void;
   onOpenAction: (id: string) => void;
   onSaveFinish: (id: string, text: string) => Promise<boolean>; // his line for what finished means
-  onPlace: (projectId: string, goalId: string | null) => void;   // a project put under a goal, or under none
+  onMove: (what: MapRef, into: MapRef | null) => void;           // a thing put inside another, or taken out to the centre
   onFlag: (ids: string[], on: boolean, name: string) => void;    // a dot and all it holds marked high priority, or not
-  onAddProject: (title: string) => Promise<unknown>;
-  onFile: (projectId: string, taskId: string) => void;   // a queue row dropped on a project
-  onStore: (taskId: string) => void;                      // a queue row dropped on open ground
+  onAdd: (title: string, into: MapRef | null) => Promise<unknown>; // something new, inside this or at the centre
+  onFile: (taskId: string, into: MapRef | null) => void;  // a queue row dropped on something, or on open ground
   onToQueue: (projectId: string) => void;                 // a project sent back to the queue
   onExtract: (projectId: string, itemId: string) => void; // a step pulled out into the queue
+  undoNext: string | null; onUndo: () => void;            // what Undo would take back, on the map or off it
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // The engine registers its listeners once and reads the latest callbacks,
   // the selection and the graph through refs, so a redraw of the board around
   // it never tears it down.
-  const opsRef = useRef({ onOpenProject, onOpenAction, onToQueue, onExtract, onPlace, onFlag });
-  useEffect(() => { opsRef.current = { onOpenProject, onOpenAction, onToQueue, onExtract, onPlace, onFlag }; });
+  const opsRef = useRef({ onOpenProject, onOpenAction, onToQueue, onExtract, onMove, onFlag });
+  useEffect(() => { opsRef.current = { onOpenProject, onOpenAction, onToQueue, onExtract, onMove, onFlag }; });
 
   const built = useMemo(() => buildGraph(goals, projects, actions), [goals, projects, actions]);
   const graphRef = useRef<Graph>(built);
@@ -253,7 +284,8 @@ export function MapStage({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [fitted, setFitted] = useState(true);
   const [over, setOver] = useState(false);
-  const [overGoal, setOverGoal] = useState<string | null>(null); // the goal in the index a project is held over
+  const [overRow, setOverRow] = useState<string | null>(null); // the row of the list that something is held over
+  const [carry, setCarry] = useState<{ id: string; into: string | null } | null>(null); // what is being carried, and what it would go into
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -287,8 +319,8 @@ export function MapStage({
       anchor: null as null | { sx: number; sy: number; wx: number; wy: number },
     };
     let hoverId: string | null = null;
-    let drag: { node?: MapNode; panning?: boolean; sx: number; sy: number; ox: number; oy: number } | null = null;
-    let aimed: MapNode | null = null; // the goal, or the centre, that the project being carried would hang off
+    let drag: { node?: MapNode; panning?: boolean; sx: number; sy: number; ox: number; oy: number; with?: { n: MapNode; dx: number; dy: number }[] } | null = null;
+    let aimed: MapNode | null = null; // what the thing being carried would go into
 
     // frame the whole graph in the box, with room under it for the labels
     const frameAll = () => {
@@ -322,11 +354,10 @@ export function MapStage({
     };
 
     const toWorld = (cx: number, cy: number) => ({ x: (cx - w / 2 - view.x) / view.scale, y: (cy - h / 2 - view.y) / view.scale });
-    const nodeAt = (cx: number, cy: number, slack = 0, only?: MapNode["kind"]) => {
+    const nodeAt = (cx: number, cy: number, slack = 0) => {
       const p = toWorld(cx, cy);
       let best: MapNode | null = null, bestD = Infinity;
       for (const n of graphRef.current.nodes) {
-        if (only && n.kind !== only) continue;
         const d = Math.hypot(n.x - p.x, n.y - p.y);
         // generous targets: the nearest node within reach wins, so a click
         // beside a small node still lands on it
@@ -334,13 +365,16 @@ export function MapStage({
       }
       return best;
     };
-    const goalAt = (cx: number, cy: number) => {
+    // What a carried thing would go into: the nearest dot that can hold it, never
+    // one of its own. A step has to be hit square on, since they sit so close
+    // round their project.
+    const takerAt = (cx: number, cy: number, own: Set<MapNode>) => {
       const p = toWorld(cx, cy);
-      let best: MapNode | null = null, bestD = 34 / Math.min(view.scale, 1);
+      let best: MapNode | null = null, bestD = Infinity;
       for (const n of graphRef.current.nodes) {
-        if (n.kind !== "goal" && n.kind !== "root") continue;
+        if (own.has(n) || n.kind === "action") continue;
         const d = Math.hypot(n.x - p.x, n.y - p.y);
-        if (d < bestD) { best = n; bestD = d; }
+        if (d < (n.kind === "item" ? 9 : 34) / Math.min(view.scale, 1) && d < bestD) { best = n; bestD = d; }
       }
       return best;
     };
@@ -420,8 +454,8 @@ export function MapStage({
       const selected = selRef.current;
       const lit = hoverId ?? selected;
       const hood = lit ? home(holds(graphRef.current, lit)) : null; // a dot, all it holds, and its way back to the centre
-      const carrying = drag?.node?.kind === "project"; // the goals stay lit, to be aimed at
-      const alpha = (n: MapNode) => (!hood || hood.has(n.id) || (carrying && (n.kind === "goal" || n.kind === "root")) ? 1 : 0.22);
+      const carrying = !!drag?.with; // whatever could take it stays lit, to be aimed at
+      const alpha = (n: MapNode) => (!hood || hood.has(n.id) || (carrying && n.kind !== "action") ? 1 : 0.22);
       const root2 = Math.sqrt(view.scale);
       const names: { n: MapNode; r: number; hot: boolean; a: number }[] = [];
       const stamp = (x: number, y: number, r: number) => ctx.drawImage(light(C), x - r, y - r, r * 2, r * 2);
@@ -436,7 +470,7 @@ export function MapStage({
       const far = new Map([["root", 0]]); // the way out to each dot from the centre, which is when a pulse gets there
       for (const e of edges) {
         const b = nodes[e.b], moving = !!aimed && b === drag?.node;
-        const a = moving ? aimed! : nodes[e.a]; // over a goal, its line has already gone there
+        const a = moving ? aimed! : nodes[e.a]; // over something that takes it, its line has already gone there
         const on = !!hood && (a.id === lit || b.id === lit), dim = Math.min(alpha(a), alpha(b));
         const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, start = far.get(a.id) ?? 0;
         far.set(b.id, start + len);
@@ -564,7 +598,7 @@ export function MapStage({
         ctx.font = `${fs}px ${C.body}`;
         const text = clip(n.label, 26);
         const half = ctx.measureText(text).width / 2 + 3 / root2;
-        // held over a goal, the carried one's name moves above it, clear of the goal's own
+        // held over another dot, the carried one's name moves above it, clear of the other's own
         const over = aimed && n === drag?.node ? aimed : null;
         const x = over ? over.x : n.x;
         const y = over ? Math.min(n.y - r, over.y - over.r * 1.25 - 4) - 7 / root2 : n.y + r + 13 / root2;
@@ -586,14 +620,11 @@ export function MapStage({
     const wake = () => { asked = true; next(); };
     const frame = (now: number) => {
       raf = 0;
-      const wanted = asked || heatRef.current >= COLD || !!drag?.node || !!view.anchor;
+      const wanted = asked || heatRef.current >= COLD || !!view.anchor;
       if (!wanted && now - last < 10.5) { next(); return; } // on a fast screen the light keeps to about sixty
       last = now; asked = false;
-      const warm = heatRef.current >= COLD || !!drag?.node;
-      if (warm) {
-        step(graphRef.current, Math.max(heatRef.current, drag?.node ? 1 : 0), drag?.node?.id ?? null);
-        heatRef.current = drag?.node ? 1 : heatRef.current * 0.985;
-      }
+      const warm = heatRef.current >= COLD && !drag?.with; // the map holds still while something is carried over it
+      if (warm) { step(graphRef.current, heatRef.current); heatRef.current *= 0.985; }
       if (fitRef.current) frameAll();
       const easing = fitRef.current ? false : easeView();
       draw();
@@ -650,15 +681,21 @@ export function MapStage({
       const p = pos(e);
       if (drag?.node) {
         if (drag.node.kind !== "root" && Math.hypot(p.x - drag.ox, p.y - drag.oy) > 5) {
-          const wp = toWorld(p.x, p.y);
-          drag.node.x = wp.x; drag.node.y = wp.y;
-          heatRef.current = 1; // the neighbours follow
-          leaveFit();          // the frame holds still while a node is carried
+          const node = drag.node, wp = toWorld(p.x, p.y), g = graphRef.current;
+          if (!drag.with) {
+            const own = holds(g, node.id); // all it holds comes along
+            drag.with = g.nodes.filter(n => own.has(n.id)).map(n => ({ n, dx: n.x - node.x, dy: n.y - node.y }));
+            leaveFit(); // the frame holds still while a node is carried
+            setSelectedId(null); setCarry({ id: node.id, into: null });
+          }
+          for (const { n, dx, dy } of drag.with) { n.x = wp.x + dx; n.y = wp.y + dy; }
           // a project or a step carried over the queue can be let go there
           const outside = p.x < 0 || p.y < 0 || p.x > w || p.y > h;
           markQueue(outside && (drag.node.kind === "project" || drag.node.kind === "item") ? queueUnder(e) : null);
-          // and a project let go on a goal, or on the centre, hangs there
-          aimed = !outside && drag.node.kind === "project" ? goalAt(p.x, p.y) : null;
+          // and one let go on another dot goes inside it
+          const was = aimed;
+          aimed = outside ? null : takerAt(p.x, p.y, new Set(drag.with.map(x => x.n)));
+          if (aimed !== was) setCarry({ id: node.id, into: aimed?.id ?? null });
           wake();
         }
       } else if (drag?.panning) {
@@ -672,18 +709,19 @@ export function MapStage({
         const still = !!cur && Math.hypot(cur.x - wp.x, cur.y - wp.y) < (Math.max(cur.r + 9, 15) + 8) / Math.min(view.scale, 1);
         const n = still ? cur! : nodeAt(p.x, p.y);
         if ((n?.id ?? null) !== hoverId) { hoverId = n?.id ?? null; wake(); }
-        canvas.style.cursor = n ? "pointer" : "grab";
+        canvas.style.cursor = n ? "pointer" : "grab"; 
       }
     };
     const onPointerUp = (e: PointerEvent) => {
       const p = pos(e);
-      const held = drag, goal = e.type === "pointerup" ? aimed : null;
+      const held = drag, into = e.type === "pointerup" ? aimed : null;
       drag = null; aimed = null;
+      if (held?.with) { setCarry(null); heatRef.current = 0.6; } // what is let go settles in
       markQueue(null);
       if (!held) return;
       const moved = Math.hypot(p.x - held.ox, p.y - held.oy);
       const node = held.node ?? null;
-      if (node && moved < 6) {
+      if (node && !held.with) {
         // a click chooses a node, a second click lets it go; with Shift it marks it
         if (e.shiftKey) { if (e.type === "pointerup") mark(node.id); }
         else setSelectedId(cur => (cur === node.id || node.kind === "root" ? null : node.id));
@@ -692,7 +730,7 @@ export function MapStage({
         if (outside && queueUnder(e)) {
           if (node.kind === "project") opsRef.current.onToQueue(node.refId);
           if (node.kind === "item") opsRef.current.onExtract(node.refId, node.id.slice(4));
-        } else if (goal) opsRef.current.onPlace(node.refId, goal.refId ?? null);
+        } else if (into && into.id !== (node.guess ? null : node.parentId)) opsRef.current.onMove(refOf(node)!, refOf(into));
       } else if (held.panning && moved < 6) {
         setSelectedId(null);
       }
@@ -727,9 +765,9 @@ export function MapStage({
 
     engine.current = {
       wake, relight, mark,
-      // while a queue row is carried over the map, light the project under it
+      // while a queue row is carried over the map, light what it would go into
       aim: (cx, cy) => {
-        const n = cx === null ? null : (() => { const r = canvas.getBoundingClientRect(); return nodeAt(cx - r.left, (cy ?? 0) - r.top, 10, "project"); })();
+        const n = cx === null ? null : (() => { const r = canvas.getBoundingClientRect(); return takerAt(cx - r.left, (cy ?? 0) - r.top, new Set(graphRef.current.nodes.filter(x => x.kind === "item" || x.kind === "root"))); })();
         if ((n?.id ?? null) !== hoverId) { hoverId = n?.id ?? null; wake(); }
         return n;
       },
@@ -750,12 +788,15 @@ export function MapStage({
   }, []);
 
   const refit = () => { fitRef.current = true; setFitted(true); engine.current?.wake(); };
+  // a new thing goes inside what is chosen, or hangs off the centre
+  const into = selectedId ? refOf(built.nodes.find(n => n.id === selectedId) ?? built.nodes[0]) : null, room = into?.kind === "action" ? null : into;
   const submit = async () => {
     const title = draft.trim();
     if (!title || busy) return;
     setBusy(true);
-    try { await onAddProject(title); } finally { setBusy(false); }
-    setDraft(""); setAdding(false);
+    try { await onAdd(title, room); } finally { setBusy(false); }
+    setDraft("");
+    if (!room) setAdding(false); // inside something, the box stays for the next one
   };
 
   // what the chosen node stands for
@@ -764,22 +805,53 @@ export function MapStage({
   const selProject = sel && (sel.kind === "project" || sel.kind === "item") ? projects.find(p => p.id === sel.refId) ?? null : null;
   const selStep = sel?.kind === "item" ? selProject?.items.find(it => `itm-${it.id}` === sel.id) ?? null : null;
   const selAction = sel?.kind === "action" ? actions.find(a => a.id === sel.refId) ?? null : null;
-  const goalOf = (nodeId: string) => {
-    const parent = built.nodes.find(n => n.id === nodeId)?.parentId;
-    return parent ? goals.find(g => g.id === parent) ?? null : null;
+  const nodeOf = (id: string | null | undefined) => built.nodes.find(n => n.id === id) ?? null;
+  const kids = (id: string) => built.nodes.filter(n => n.parentId === id && (n.kind === "goal" || n.kind === "project"));
+  const countLine = (id: string) => { const n = kids(id).length; return n ? `${n} ${n === 1 ? "thing" : "things"} inside` : "Nothing inside yet"; };
+  // one thing let go on another, by the names of their dots. Never into itself or its own
+  const put = (id: string, to: string) => {
+    const n = nodeOf(id), t = nodeOf(to), what = n && refOf(n);
+    if (!n || !t || !what || t.kind === "action" || holds(built, id).has(to) || (n.parentId === to && !n.guess)) return;
+    onMove(what, refOf(t));
   };
-  const guessed = (projectId: string) => !!built.nodes.find(n => n.id === `prj-${projectId}`)?.guess;
-  const underLine = (goalId: string) => {
-    const kids = under(goalId), g = kids.filter(p => guessed(p.id)).length;
-    return `Goal, ${kids.length} ${kids.length === 1 ? "project" : "projects"} under it${!g ? "" : g < kids.length ? `, ${g} guessed` : g === 1 ? ", guessed" : ", all guessed"}`;
-  };
-  const under = (goalId: string | null) =>
-    projects.filter(p => { const parent = built.nodes.find(n => n.id === `prj-${p.id}`)?.parentId; return goalId ? parent === goalId : !goals.some(g => g.id === parent); });
   const close = (
     <button type="button" className="icon-btn icon-btn--bare x" aria-label="Close" onClick={() => setSelectedId(null)}><Icon name="close" size={12} /></button>
   );
+  // where the chosen thing sits: moved from here without dragging, or taken out
+  const parent = nodeOf(sel?.parentId), own = sel ? holds(built, sel.id) : null;
+  const place = sel && parent && (
+    <div className="inside">
+      <label>
+        <span className="meta">Inside</span>
+        <select className="field" value={parent.id} onChange={(e) => { setSelectedId(null); put(sel.id, e.target.value); }}>
+          <option value="root">Nothing, it stands on its own</option>
+          {built.nodes.filter(n => (n.kind === "goal" || n.kind === "project") && !own!.has(n.id)).map(n => <option key={n.id} value={n.id}>{clip(n.label, 60)}</option>)}
+        </select>
+      </label>
+      {parent.kind !== "root" && (
+        <button type="button" className="btn" onClick={() => { setSelectedId(null); put(sel.id, "root"); }} title={`Take it out of ${parent.label}. Everything inside it stays inside it`}>Detach</button>
+      )}
+      {sel.guess && parent.kind !== "root" && (
+        <p className="meta">A guess, from shared words. <button type="button" className="btn btn--bare" onClick={() => put(sel.id, parent.id)}>Keep it here</button></p>
+      )}
+    </div>
+  );
+  const addBox = (
+    <input
+      autoFocus className="field" value={draft} disabled={busy}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") { e.preventDefault(); submit(); }
+        if (e.key === "Escape") { e.stopPropagation(); setAdding(false); setDraft(""); }
+      }}
+      placeholder={room ? "Name it, then Enter" : "New project, then Enter"}
+      aria-label={room ? `Something new inside ${sel!.label}` : "New project name"}
+    />
+  );
+  const addKey = adding ? addBox : <button type="button" className="btn" onClick={() => { setAdding(true); setDraft(""); }}><Icon name="plus" size={12} />Add inside</button>;
   const flagKey = sel && (
     <div className="acts flag">
+      {sel.kind !== "action" && addKey}
       <button
         type="button" className="btn" aria-pressed={!!sel.glow} onClick={() => engine.current?.mark(sel.id)}
         title={`${sel.glow ? "Take the mark off it" : "Mark it"}, and everything under it. Shift-click on its dot does the same`}
@@ -787,33 +859,51 @@ export function MapStage({
     </div>
   );
   const empty = !loading && goals.length === 0 && projects.length === 0;
-  // the index: a project's row, and a goal's box that takes one dropped on it
-  const indexRow = (p: Project) => (
-    <button
-      type="button" key={p.id} className="index-row" onClick={(e) => (e.shiftKey ? engine.current?.mark(`prj-${p.id}`) : onOpenProject(p.id))} title="Open this project, or drag it to the goal it belongs under"
-      draggable={!p.id.startsWith("temp-")}
-      onDragStart={(e) => { e.dataTransfer.setData("text/plain", p.id); e.dataTransfer.setData("x-map/project", ""); e.dataTransfer.effectAllowed = "move"; }}
-    >
-      <span className="t">{p.title}</span>
-      {p.priority && <Star />}
-      {guessed(p.id) && <span className="fig" title="Placed by shared words. Drag it to the right goal, or settle it from its dot on the map">guess</span>}
-      {p.items.length > 0 && <span className="fig">{p.items.filter(it => it.checked).length}/{p.items.length}</span>}
-    </button>
-  );
-  const takes = (goalId: string | null) => ({
-    className: overGoal === (goalId ?? "none") ? "index-goal is-over" : "index-goal",
-    onDragOver: (e: React.DragEvent) => {
-      if (!e.dataTransfer.types.includes("x-map/project")) return;
-      e.preventDefault(); e.dataTransfer.dropEffect = "move";
-      setOverGoal(goalId ?? "none");
-    },
-    onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOverGoal(null); },
-    onDrop: (e: React.DragEvent) => {
-      if (!e.dataTransfer.types.includes("x-map/project")) return;
-      e.preventDefault(); setOverGoal(null);
-      onPlace(e.dataTransfer.getData("text/plain"), goalId);
-    },
-  });
+  // The list beside the open map: the same things in the same order of what holds
+  // what, each a row that can be dragged onto another.
+  const branch = (n: MapNode): React.ReactNode => {
+    const inner = kids(n.id), p = n.kind === "project" ? projects.find(x => x.id === n.refId) : null, finish = n.kind === "goal" ? goals.find(g => g.id === n.refId)?.finish : "";
+    return (
+      <li key={n.id}>
+        <button
+          type="button" className={overRow === n.id ? "index-row is-over" : "index-row"} data-kind={n.kind} aria-pressed={selectedId === n.id}
+          onClick={(e) => (e.shiftKey ? engine.current?.mark(n.id) : setSelectedId(cur => (cur === n.id ? null : n.id)))}
+          onDoubleClick={() => { if (p) onOpenProject(p.id); }}
+          title={n.kind === "project" ? "Drag it onto anything to put it inside. Double-click to open it" : "Drag it onto anything to put it inside"}
+          draggable={!n.refId!.startsWith("temp-")}
+          onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData("text/plain", n.id); e.dataTransfer.setData("x-map/thing", ""); e.dataTransfer.effectAllowed = "move"; setCarry({ id: n.id, into: null }); }}
+          onDragEnd={() => { setCarry(null); setOverRow(null); }}
+          {...takes(n.id)}
+        >
+          <span className="t">{n.label}</span>
+          {n.glow && <Star />}
+          {n.guess && n.parentId !== "root" && <span className="fig" title="Placed here by shared words">guess</span>}
+          {p && p.items.length > 0 && <span className="fig" title="Steps checked">{p.items.filter(it => it.checked).length}/{p.items.length}</span>}
+        </button>
+        {finish && <p className="note">Done when {finish}</p>}
+        {inner.length > 0 && <ul>{inner.map(branch)}</ul>}
+      </li>
+    );
+  };
+  const takes = (id: string) => {
+    const can = () => !!carry && carry.id !== id && !holds(built, carry.id).has(id);
+    return {
+      onDragOver: (e: React.DragEvent) => {
+        if (!e.dataTransfer.types.includes("x-map/thing")) return;
+        e.stopPropagation();
+        if (!can()) { setOverRow(null); return; }
+        e.preventDefault(); e.dataTransfer.dropEffect = "move";
+        if (overRow !== id) { setOverRow(id); setCarry(c => c && { ...c, into: id }); }
+      },
+      onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) { setOverRow(cur => (cur === id ? null : cur)); setCarry(c => (c?.into === id ? { ...c, into: null } : c)); } },
+      onDrop: (e: React.DragEvent) => {
+        if (!e.dataTransfer.types.includes("x-map/thing")) return;
+        e.preventDefault(); e.stopPropagation(); setOverRow(null); setCarry(null);
+        put(e.dataTransfer.getData("text/plain"), id);
+      },
+    };
+  };
+  const held = nodeOf(carry?.id), onto = nodeOf(carry?.into);
 
   return (
     <section className={open ? "cc-stage is-open" : "cc-stage"} data-pane="map" aria-label="Map">
@@ -830,11 +920,11 @@ export function MapStage({
           if (!e.dataTransfer.types.includes("x-list/short")) return;
           e.preventDefault();
           const id = e.dataTransfer.getData("text/plain");
-          const target = engine.current?.aim(e.clientX, e.clientY) ?? null;
+          const target = engine.current?.aim(e.clientX, e.clientY) ?? null, to = target && refOf(target);
           engine.current?.aim(null);
           setOver(false);
           if (!id) return;
-          if (target?.refId) onFile(target.refId, id); else onStore(id);
+          onFile(id, to);
         }}
       >
         <canvas
@@ -848,33 +938,25 @@ export function MapStage({
           {!loading && <span className="count">{goals.length} {goals.length === 1 ? "goal" : "goals"}, {projects.length} {projects.length === 1 ? "project" : "projects"}</span>}
         </header>
         <div className="stage-tools">
-          {adding && (
-            <input
-              autoFocus
-              className="field"
-              value={draft}
-              disabled={busy}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") { e.preventDefault(); submit(); }
-                if (e.key === "Escape") { e.stopPropagation(); setAdding(false); setDraft(""); }
-              }}
-              placeholder="New project, then Enter"
-              aria-label="New project name"
-            />
-          )}
+          {adding && !room && addBox}
+          <button
+            type="button" className="btn btn--bare" disabled={!undoNext} onClick={onUndo}
+            title={undoNext ? `Undo: ${undoNext} (Ctrl+Z)` : "Nothing to undo"}
+          ><Icon name="undo" size={13} />Undo</button>
           {!fitted && <button type="button" className="btn btn--bare" onClick={refit} title="Frame the whole map again">Fit</button>}
           <button
             type="button" className="icon-btn icon-btn--bare"
-            aria-label={adding ? "Cancel the new project" : "Add a project"} aria-expanded={adding}
-            title={adding ? "Cancel" : "Add a project"}
+            aria-label={adding ? "Cancel" : room ? `Add something inside ${sel!.label}` : "Add a project"} aria-expanded={adding}
+            title={adding ? "Cancel" : room ? "Add something inside this" : "Add a project"}
             onClick={() => { setAdding(a => !a); setDraft(""); }}
           ><Icon name={adding ? "close" : "plus"} size={14} /></button>
           <ExpandButton name="the map" open={open} onToggle={onToggle} />
         </div>
 
         {over ? (
-          <p className="stage-hint">Drop it on a project to file it there, or on open ground to keep it as a project of its own.</p>
+          <p className="stage-hint">Drop it on a goal or a project to put it inside, or on open ground to keep it as a project of its own.</p>
+        ) : held ? (
+          <p className="stage-hint" role="status">{!onto ? <>Drop <b>{clip(held.label, 40)}</b> on anything to put it inside</> : onto.kind === "root" ? <>Let go and <b>{clip(held.label, 40)}</b> stands on its own</> : <>Let go to put <b>{clip(held.label, 40)}</b> inside <b>{clip(onto.label, 40)}</b></>}</p>
         ) : empty ? (
           <p className="stage-hint">Nothing on the map yet. Add a project with the plus, or drop a queue row here.</p>
         ) : null}
@@ -883,7 +965,8 @@ export function MapStage({
           <aside className="stage-card" aria-label={selGoal.title}>
             {close}
             <h3 className="name">{selGoal.title}</h3>
-            <span className="meta">{underLine(selGoal.id)}</span>
+            <span className="meta">Goal. {countLine(selGoal.id)}</span>
+            {place}
             {flagKey}
             <DoneWhen key={selGoal.id} goal={selGoal} onSave={onSaveFinish} />
             {selGoal.notes?.trim() ? <><span className="meta">From the morning routine</span><p className="note">{unscored(selGoal.notes)}</p></> : null}
@@ -895,25 +978,8 @@ export function MapStage({
             {close}
             <h3 className="name">{selProject.title}</h3>
             <span className="meta">Project{stepsLine(selProject)}</span>
+            {place}
             {flagKey}
-            {goals.length > 0 && (
-              <div className="under" role="group" aria-label={`The goal ${selProject.title} is under`}>
-                <span className="meta">Under</span>
-                <div className="acts">
-                  {[...goals.map(g => ({ id: g.id as string | null, name: g.title })), { id: null, name: "No goal" }].map(({ id, name }) => {
-                    const here = (goalOf(`prj-${selProject.id}`)?.id ?? null) === id, guess = here && guessed(selProject.id);
-                    return (
-                      <button
-                        type="button" key={id ?? "none"} className="btn" title={name}
-                        aria-pressed={here && !guess} aria-label={guess ? `${name}, the map’s guess` : name} data-guess={guess || undefined}
-                        onClick={() => onPlace(selProject.id, id)}
-                      >{clip(name, 34)}</button>
-                    );
-                  })}
-                </div>
-                {guessed(selProject.id) && <span className="meta">{selProject.under ? `You put it under “${selProject.under}”, which isn’t a goal now. This is a guess from shared words.` : "A guess from shared words."} Press one to settle it.</span>}
-              </div>
-            )}
             {selProject.items.length > 0 && (
               <ul className="steps">
                 {selProject.items.slice(0, 6).map(it => <li key={it.id} className={it.checked ? "is-done" : undefined}><span>{it.text || "Untitled"}</span></li>)}
@@ -932,6 +998,7 @@ export function MapStage({
             {close}
             <h3 className="name">{selStep.text || "Untitled"}</h3>
             <span className="meta">{selStep.checked ? "A finished step" : "A step"} in {selProject.title}</span>
+            {place}
             {flagKey}
             <div className="acts">
               <button type="button" className="btn btn--primary" onClick={() => onOpenProject(selProject.id)}>Open the project</button>
@@ -944,6 +1011,7 @@ export function MapStage({
             {close}
             <h3 className="name">{selAction.title}</h3>
             <span className="meta">{selAction.done ? "On Today, done" : "On Today"}</span>
+            {place}
             {flagKey}
             {selAction.notes?.trim() ? <p className="note">{selAction.notes}</p> : null}
             <div className="acts">
@@ -954,27 +1022,13 @@ export function MapStage({
       </div>
 
       {open && (
-        <aside className="stage-index" aria-label="Goals and their projects">
+        <aside className="stage-index" aria-label="Goals and projects, and what is inside them">
           <header className="pane-head">
-            <h3>Goals</h3>
-            <div className="side"><span className="fig">{goals.length}</span></div>
+            <h3>What’s inside what</h3>
           </header>
           <div className="pane-body">
-            {goals.map(g => (
-              <section key={g.id} {...takes(g.id)}>
-                <button type="button" className="index-head" aria-pressed={selectedId === g.id} onClick={(e) => (e.shiftKey ? engine.current?.mark(g.id) : setSelectedId(cur => (cur === g.id ? null : g.id)))}>
-                  <span className="t">{g.title}</span>{g.priority && <Star />}<span className="fig">{under(g.id).length}</span>
-                </button>
-                {g.finish && <p className="note">Done when {g.finish}</p>}
-                {under(g.id).map(indexRow)}
-              </section>
-            ))}
-            {under(null).length > 0 && (
-              <section {...takes(null)}>
-                <div className="index-head"><span className="t">Under no goal</span><span className="fig">{under(null).length}</span></div>
-                {under(null).map(indexRow)}
-              </section>
-            )}
+            <ul className="index-tree">{kids("root").map(branch)}</ul>
+            {carry && held && held.parentId !== "root" && <p className={overRow === "root" ? "index-out is-over" : "index-out"} {...takes("root")}>Drop it here to take it out</p>}
             {goals.length === 0 && projects.length === 0 && <p className="pane-empty">No goals or projects yet.</p>}
           </div>
         </aside>
