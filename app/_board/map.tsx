@@ -26,6 +26,28 @@ const refOf = (n: MapNode): MapRef | null =>
 type MapEdge = { a: number; b: number; rest: number };
 type Graph = { nodes: MapNode[]; edges: MapEdge[] };
 
+// Where everything starts: each thing round the centre has a slice as wide as what
+// it holds needs, and what is inside it fans outwards in that slice, so no line
+// has to cross another. The big slices and the small ones take turns.
+function fan(nodes: MapNode[], edges: MapEdge[]) {
+  const under = new Map<number, MapEdge[]>();
+  for (const e of edges) under.set(e.a, [...(under.get(e.a) ?? []), e]);
+  const width = (i: number): number => Math.max(nodes[i].kind === "item" ? 0.45 : 1, (under.get(i) ?? []).reduce((sum, e) => sum + width(e.b), 0));
+  const spread = (i: number, from: number, to: number, out: number) => {
+    let kids = [...(under.get(i) ?? [])].sort((p, q) => width(q.b) - width(p.b));
+    if (i === 0) kids = kids.flatMap((_, k) => (k * 2 > kids.length - 1 ? [] : k === kids.length - 1 - k ? [kids[k]] : [kids[k], kids[kids.length - 1 - k]]));
+    const all = kids.reduce((sum, e) => sum + width(e.b), 0);
+    let a = from;
+    for (const e of kids) {
+      const b = a + ((to - from) * width(e.b)) / all, mid = (a + b) / 2, r = out + e.rest;
+      nodes[e.b].x = Math.cos(mid) * r; nodes[e.b].y = Math.sin(mid) * r;
+      spread(e.b, a, b, r);
+      a = b;
+    }
+  };
+  spread(0, -Math.PI / 2, Math.PI * 1.5, 0);
+}
+
 function buildGraph(projects: Project[], actions: ActionItem[]): Graph {
   const nodes: MapNode[] = [];
   const edges: MapEdge[] = [];
@@ -54,33 +76,30 @@ function buildGraph(projects: Project[], actions: ActionItem[]): Graph {
   const count = (id: string, n = 1) => inside.set(id, (inside.get(id) ?? 0) + n);
   at.forEach(id => count(id)); actions.forEach(a => count(home(a.under)));
   projects.forEach(p => count(`prj-${p.id}`, p.items.length));
-  // the ones that hold things start evenly round the centre, the rest further out
-  const rings = projects.filter(p => at.get(`prj-${p.id}`) === "root" && inside.get(`prj-${p.id}`)).length;
-  let ringed = 0;
-  const addProject = (p: Project, i: number) => {
-    const id = `prj-${p.id}`, parent = at.get(id)!, { x: px, y: py } = nodes[idx.get(parent)!];
+  const addProject = (p: Project) => {
+    const id = `prj-${p.id}`, parent = at.get(id)!;
     const holding = inside.get(id) ?? 0, top = parent === "root", full = holding > 0;
-    const ang = top && full ? (ringed++ / rings) * Math.PI * 2 - Math.PI / 2 : i * 2.1, far = top && full ? 150 : 80;
     add({
       id, kind: "project", label: p.title, r: 5.5 + Math.min(holding, 8) * 0.4, full,
-      x: px + Math.cos(ang) * far, y: py + Math.sin(ang) * far, vx: 0, vy: 0, parentId: parent, refId: p.id, glow: p.priority,
+      x: 0, y: 0, vx: 0, vy: 0, parentId: parent, refId: p.id, glow: p.priority,
     });
     link(parent, id, top ? (full ? 165 : 200) : full ? 110 : 90);
-    p.items.forEach((it, j) => {
-      add({ id: `itm-${it.id}`, kind: "item", label: it.text || "Untitled", r: 2.6, done: it.checked, x: px + Math.cos(j) * 120, y: py + Math.sin(j) * 120, vx: 0, vy: 0, parentId: id, refId: p.id, glow: it.priority });
+    p.items.forEach(it => {
+      add({ id: `itm-${it.id}`, kind: "item", label: it.text || "Untitled", r: 2.6, done: it.checked, x: 0, y: 0, vx: 0, vy: 0, parentId: id, refId: p.id, glow: it.priority });
       link(id, `itm-${it.id}`, 42);
     });
   };
   // from the centre outwards, so whatever holds a thing is there before it
   for (let left = at.size, was = -1; left && left !== was;) {
     was = left;
-    projects.forEach((p, i) => { if (!idx.has(`prj-${p.id}`) && idx.has(at.get(`prj-${p.id}`)!)) { addProject(p, i); left--; } });
+    projects.forEach(p => { if (!idx.has(`prj-${p.id}`) && idx.has(at.get(`prj-${p.id}`)!)) { addProject(p); left--; } });
   }
-  actions.forEach((a, i) => {
+  actions.forEach(a => {
     const parent = home(a.under);
-    add({ id: `act-${a.id}`, kind: "action", label: a.title, r: 4.5, done: a.done, x: Math.cos(i * 2.4) * 220, y: Math.sin(i * 2.4) * 220, vx: 0, vy: 0, parentId: parent, refId: a.id, glow: a.priority });
+    add({ id: `act-${a.id}`, kind: "action", label: a.title, r: 4.5, done: a.done, x: 0, y: 0, vx: 0, vy: 0, parentId: parent, refId: a.id, glow: a.priority });
     link(parent, `act-${a.id}`, parent === "root" ? 210 : 105);
   });
+  fan(nodes, edges);
   nodes[0].glow = nodes.length > 1 && nodes.every((n, i) => !i || n.glow); // the centre glows when everything does
   return { nodes, edges };
 }
@@ -227,11 +246,20 @@ export function MapStage({
   // New rows keep the places the old ones had; the layout is run to rest
   // again only when something joined, left or moved inside another.
   useEffect(() => {
-    const prev = new Map(graphRef.current.nodes.map(n => [n.id, n]));
-    built.nodes.forEach(n => { const o = prev.get(n.id); if (o && o !== n) { n.x = o.x; n.y = o.y; } });
+    const prev = new Map(graphRef.current.nodes.map(n => [n.id, n])), now = new Map(built.nodes.map(n => [n.id, n]));
+    const start = new Map(built.nodes.map(n => [n.id, { x: n.x, y: n.y }]));
+    const moved = built.nodes.filter(n => prev.get(n.id)?.parentId !== n.parentId || !prev.has(n.id)).length + [...prev.keys()].filter(id => !now.has(id)).length;
+    // much of it changed at once (the first read, a board moved about elsewhere): laid out afresh
+    const fresh = !membersRef.current || moved > 5;
+    if (!fresh) built.nodes.forEach(n => {
+      const o = prev.get(n.id), up = n.parentId ? now.get(n.parentId) : undefined;
+      if (o && o.parentId === n.parentId) { if (o !== n) { n.x = o.x; n.y = o.y; } }
+      // new here, or in another place now: beside what holds it, on its outer side
+      else if (up) { const a = up.id === "root" ? start.get(n.id)! : up, d = Math.hypot(a.x, a.y) || 1; n.x = up.x + (a.x / d) * 90; n.y = up.y + (a.y / d) * 90; }
+    });
     const members = built.nodes.map(n => `${n.id}>${n.parentId ?? ""}`).join("|");
     if (members !== membersRef.current) {
-      settle(built, membersRef.current ? 160 : 460, membersRef.current ? 0.5 : 1);
+      settle(built, fresh ? 460 : 160, 0.5);
       membersRef.current = members;
     }
     graphRef.current = built;
