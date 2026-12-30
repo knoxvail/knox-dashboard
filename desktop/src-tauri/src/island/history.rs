@@ -6,13 +6,13 @@ use std::sync::Arc;
 /// Unpinned items go three days after they were copied, or after they were
 /// unpinned if that was later.
 pub const KEEP_MS: u64 = 3 * 24 * 60 * 60 * 1000;
-/// At most this many unpinned items. Pinned items do not count.
+/// At most this many unpinned texts and file lists. Pinned items do not count.
 pub const MAX_UNPINNED: usize = 40;
-/// Only the newest image items keep the full image. Older ones keep their
-/// thumbnail, and pinned ones always keep it.
-pub const FULL_IMAGES: usize = 10;
+/// At most this many unpinned images, counted on their own, so copied text
+/// never pushes a screenshot out.
+pub const MAX_IMAGES: usize = 24;
 /// The whole history, saved, stays under about this size.
-pub const BUDGET: usize = 50 * 1024 * 1024;
+pub const BUDGET: usize = 150 * 1024 * 1024;
 /// Payloads up to this size are saved inside the index; larger ones, and every
 /// image, in a file of their own.
 pub const INLINE_MAX: usize = 64 * 1024;
@@ -64,7 +64,7 @@ pub struct Item {
   /// A small PNG, images only.
   pub thumb: Option<Arc<[u8]>>,
   /// The content: UTF-8 text, a PNG, or file paths joined by NUL. An image
-  /// that is no longer kept in full has none.
+  /// that is not kept in full has none.
   pub data: Option<Arc<[u8]>>,
   /// Whether `data` is already in its own file on disk. Not saved.
   pub saved: bool,
@@ -99,6 +99,7 @@ impl Item {
     }
   }
 
+  #[cfg(test)]
   pub fn text_value(&self) -> Option<String> {
     match self.kind {
       Kind::Text => self.data.as_ref().map(|data| String::from_utf8_lossy(data).into_owned()),
@@ -292,8 +293,8 @@ impl History {
   pub fn prune(&mut self, now: u64) -> bool {
     let mut changed = false;
 
-    // Three days, then the forty newest unpinned items.
-    let mut unpinned = 0;
+    // Three days, then the newest unpinned items, images counted on their own.
+    let (mut images, mut others) = (0, 0);
     self.items.retain(|item| {
       if item.pinned {
         return true;
@@ -302,23 +303,14 @@ impl History {
         changed = true;
         return false;
       }
-      unpinned += 1;
-      if unpinned > MAX_UNPINNED {
+      let (count, max) = if item.kind == Kind::Image { (&mut images, MAX_IMAGES) } else { (&mut others, MAX_UNPINNED) };
+      *count += 1;
+      if *count > max {
         changed = true;
         return false;
       }
       true
     });
-
-    // The full image for the ten newest image items, and for pinned ones.
-    let mut images = 0;
-    for item in self.items.iter_mut().filter(|item| item.kind == Kind::Image) {
-      images += 1;
-      if images > FULL_IMAGES && !item.pinned && item.data.is_some() {
-        item.data = None;
-        changed = true;
-      }
-    }
 
     // The size budget: the oldest unpinned full images give way first, then
     // the oldest unpinned items, then the oldest pinned full images.
@@ -590,20 +582,40 @@ mod tests {
   }
 
   #[test]
-  fn only_the_ten_newest_images_keep_the_full_image() {
+  fn keeps_twenty_four_unpinned_images_in_full() {
     let mut h = History::default();
-    let oldest = image(&mut h, 100, NOW, 10);
-    h.pin(&oldest, true, NOW);
-    for n in 0..14u64 {
+    let pinned = image(&mut h, 100, NOW, 10);
+    h.pin(&pinned, true, NOW);
+    for n in 0..30u64 {
       image(&mut h, n, NOW + 1 + n, 10);
     }
     h.prune(NOW + 100);
-    let full: Vec<bool> = h.items.iter().map(|i| i.data.is_some()).collect();
-    assert_eq!(full.iter().filter(|f| **f).count(), FULL_IMAGES + 1);
-    assert!(full[..FULL_IMAGES].iter().all(|f| *f));
-    assert!(h.items[FULL_IMAGES..14].iter().all(|i| i.data.is_none() && i.thumb.is_some()));
-    // The pinned one keeps its image.
-    assert!(h.get(&oldest).unwrap().data.is_some());
+    assert_eq!(h.items.len(), MAX_IMAGES + 1);
+    assert!(h.items.iter().all(|i| i.data.is_some()));
+    assert!(h.get(&pinned).is_some());
+    // The ones that went are the oldest.
+    assert_eq!(h.items[MAX_IMAGES - 1].sig, 30 - MAX_IMAGES as u64);
+  }
+
+  #[test]
+  fn text_and_images_do_not_push_each_other_out() {
+    let mut h = History::default();
+    let shot = image(&mut h, 500, NOW, 10);
+    let note = text(&mut h, "first marker", NOW + 1);
+    for n in 0..60u64 {
+      text(&mut h, &format!("marker {n}"), NOW + 2 + n);
+    }
+    h.prune(NOW + 100);
+    assert!(h.get(&shot).unwrap().data.is_some());
+    assert!(h.get(&note).is_none());
+    let last = h.items[0].id.clone();
+    for n in 0..60u64 {
+      image(&mut h, n, NOW + 200 + n, 10);
+    }
+    h.prune(NOW + 300);
+    assert!(h.get(&last).is_some());
+    assert_eq!(h.items.iter().filter(|i| i.kind == Kind::Image).count(), MAX_IMAGES);
+    assert_eq!(h.items.iter().filter(|i| i.kind == Kind::Text).count(), MAX_UNPINNED);
   }
 
   #[test]
@@ -646,6 +658,32 @@ mod tests {
     assert!(h.clear_unpinned());
     assert_eq!(h.items.len(), 1);
     assert!(!h.clear_unpinned());
+  }
+
+  // The bytes of a saved index, spelled out, so a change to the format that
+  // would lose the history on people's disks fails here.
+  #[test]
+  fn a_history_already_on_disk_still_loads() {
+    let mut saved = b"KDIH\x01\x02\x00\x00\x00".to_vec();
+    // An image kept only as a thumbnail.
+    saved.extend_from_slice(b"\x03\x00\x00\x00a-1\x01");
+    saved.extend_from_slice(&NOW.to_le_bytes());
+    saved.extend_from_slice(&NOW.to_le_bytes());
+    saved.extend_from_slice(b"\x00\x07\x00\x00\x00\x00\x00\x00\x00");
+    saved.extend_from_slice(b"\x00\x00\x00\x00\x02\x00\x00\x00\x05\x06\x00");
+    // A pinned text.
+    saved.extend_from_slice(b"\x03\x00\x00\x00b-2\x00");
+    saved.extend_from_slice(&NOW.to_le_bytes());
+    saved.extend_from_slice(&NOW.to_le_bytes());
+    saved.extend_from_slice(b"\x01\x08\x00\x00\x00\x00\x00\x00\x00");
+    saved.extend_from_slice(b"\x04\x00\x00\x00note\x00\x00\x00\x00\x01\x04\x00\x00\x00note");
+    let items = decode(&saved).expect("decodes");
+    assert_eq!(items.len(), 2);
+    assert_eq!((items[0].0.id.as_str(), items[0].0.kind, items[0].0.sig), ("a-1", Kind::Image, 7));
+    assert_eq!(items[0].0.thumb.as_deref(), Some(&[5u8, 6][..]));
+    assert!(matches!(items[0].1, Payload::None));
+    assert!(items[1].0.pinned);
+    assert!(matches!(&items[1].1, Payload::Inline(bytes) if bytes == b"note"));
   }
 
   #[test]

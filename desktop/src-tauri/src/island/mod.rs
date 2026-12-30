@@ -1,27 +1,26 @@
-// The top bar tools, the native half: clipboard history, clean paste, grab
-// text (OCR), the shelf with the newest downloads, and launch keys. The page
-// (app/ in the repo) calls these commands through Tauri's bridge; each one is
-// granted by name in capabilities/default.json.
+// The top bar tools, the native half: clipboard history, screenshots dragged
+// out as files, grab text (OCR), and the shelf with the newest downloads. The
+// page (app/ in the repo) calls these commands through Tauri's bridge; each one
+// is granted by name in capabilities/default.json.
 //
 // What reaches the page: clipboard previews and thumbnails, shelf and
-// download file names, sizes and thumbnails, and launch key labels. Nothing
-// here sends anything over the network, and nothing here logs content or
-// file names. The clipboard history is kept only on this computer, encrypted
-// for the Windows account (store.rs).
+// download file names, sizes and thumbnails. Nothing here sends anything over
+// the network, and nothing here logs content or file names. The clipboard
+// history is kept only on this computer, encrypted for the Windows account
+// (store.rs). A screenshot dragged out is a plain file for a while (outbox.rs).
 
-mod clean;
 mod clipboard;
 mod grab;
 mod history;
 mod imaging;
-mod launch;
+mod outbox;
 mod shelf;
 mod store;
 mod win;
 
 use std::collections::HashSet;
 use std::ffi::OsStr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -35,6 +34,7 @@ use tauri::{AppHandle, Manager, Runtime, State, Webview};
 use clipboard::{Captured, Clipboard, Write};
 use grab::Grab;
 use history::{History, Item, Kind};
+use outbox::Outbox;
 use shelf::{Entry, Shelf};
 use store::Store;
 
@@ -42,6 +42,10 @@ use store::Store;
 const MAX_IMAGE_BYTES: usize = 24 * 1024 * 1024;
 
 const GONE: &str = "That item isn't in the history anymore.";
+// The same snip can reach the clipboard twice, in more than one format. This
+// long after a grab, its picture is still known as the grab's.
+const SNIP_ECHO_MS: u64 = 10_000;
+
 const NOT_HERE: &str = "These tools work only on the dashboard's own page.";
 
 /// Managed state: everything the commands share.
@@ -53,8 +57,11 @@ struct Core {
   save: Sender<()>,
   clipboard: Clipboard,
   grab: Grab,
+  /// The last picture snipped for grab text: its hash, and when.
+  snipped: Mutex<Option<(u64, u64)>>,
   shelf: Shelf,
   store: Store,
+  outbox: Outbox,
 }
 
 fn now() -> u64 {
@@ -107,6 +114,19 @@ impl Core {
       (history::encode(&history.items), live)
     };
     self.store.write_index(&index, &live);
+    self.tidy_out();
+  }
+
+  // The plain files made for drags go when their item is gone, or in time.
+  fn tidy_out(&self) {
+    let live: HashSet<String> = self.history().items.iter().map(|item| item.id.clone()).collect();
+    self.outbox.tidy(&live, SystemTime::now());
+  }
+
+  // Whether this picture is one just snipped for grab text, arriving again.
+  fn snip_echo(&self, sig: u64) -> bool {
+    let last = *self.snipped.lock().unwrap_or_else(|e| e.into_inner());
+    last.is_some_and(|(old, at)| old == sig && now().saturating_sub(at) < SNIP_ECHO_MS)
   }
 }
 
@@ -131,6 +151,8 @@ pub fn start<R: Runtime>(app: &tauri::App<R>) {
     grab,
     shelf: Shelf::from_env(),
     store: Store::new(data.join("clip")),
+    outbox: Outbox::new(data.join("out")),
+    snipped: Mutex::new(None),
   });
   let worker = core.clone();
   let _ = std::thread::Builder::new().name("island-capture".into()).spawn(move || capture_loop(worker, captured_rx));
@@ -166,12 +188,18 @@ fn image_captured(core: &Arc<Core>, image: Option<RgbaImage>, png: Option<Vec<u8
     Some(png) => history::fnv(png),
     None => history::fnv(image.as_raw()),
   };
-  let thumb = imaging::thumbnail_png(&image);
-  core.add(Item::image(png.filter(|png| png.len() <= MAX_IMAGE_BYTES), thumb, sig, now()));
   if grabbing {
+    // Only the words are wanted, so the picture stays out of the history.
+    *core.snipped.lock().unwrap_or_else(|e| e.into_inner()) = Some((sig, now()));
     let core = core.clone();
     let _ = std::thread::Builder::new().name("island-ocr".into()).spawn(move || read_screenshot(&core, &image));
+    return;
   }
+  if core.snip_echo(sig) {
+    return;
+  }
+  let thumb = imaging::thumbnail_png(&image);
+  core.add(Item::image(png.filter(|png| png.len() <= MAX_IMAGE_BYTES), thumb, sig, now()));
 }
 
 // The second half of grab text: OCR on the screenshot, and the text on the
@@ -220,6 +248,8 @@ fn save_loop(core: Arc<Core>, wake: Receiver<()>) {
         if core.history().prune(now()) {
           core.clip_rev.fetch_add(1, Ordering::SeqCst);
           core.save_now();
+        } else {
+          core.tidy_out();
         }
       }
       Err(RecvTimeoutError::Disconnected) => break,
@@ -258,13 +288,9 @@ struct ClipItem {
   thumb: Option<String>,
   at: u64,
   pinned: bool,
-}
-
-#[derive(Serialize)]
-struct Cleaned {
-  ok: bool,
-  #[serde(skip_serializing_if = "Option::is_none")]
-  preview: Option<String>,
+  /// Whether the whole thing is held; false for an image kept only as a
+  /// thumbnail, which can be neither copied nor dragged out.
+  full: bool,
 }
 
 #[derive(Serialize)]
@@ -276,12 +302,6 @@ struct ShelfItem {
   source: &'static str,
   #[serde(skip_serializing_if = "Option::is_none")]
   thumb: Option<String>,
-}
-
-#[derive(Serialize)]
-struct LaunchKey {
-  id: String,
-  label: String,
 }
 
 fn shelf_item(shelf: &Shelf, entry: &Entry) -> ShelfItem {
@@ -299,7 +319,7 @@ fn shelf_item(shelf: &Shelf, entry: &Entry) -> ShelfItem {
 async fn island_hello(webview: Webview, state: State<'_, Island>) -> Result<Hello, String> {
   own_page(&webview)?;
   let _ = &state.0;
-  Ok(Hello { version: 1 })
+  Ok(Hello { version: 2 })
 }
 
 #[tauri::command]
@@ -329,6 +349,7 @@ async fn clip_list(webview: Webview, state: State<'_, Island>) -> Result<Vec<Cli
         thumb: item.thumb.as_deref().map(imaging::data_url),
         at: item.at,
         pinned: item.pinned,
+        full: item.data.is_some(),
       })
       .collect(),
   )
@@ -399,21 +420,23 @@ async fn clip_clear(webview: Webview, state: State<'_, Island>) -> Result<(), St
   Ok(())
 }
 
+/// Drags a copied image out of the window as a PNG file. The page gives the
+/// name it should have; the app makes that name safe.
 #[tauri::command]
-async fn clip_clean(webview: Webview, state: State<'_, Island>) -> Result<Cleaned, String> {
+async fn clip_drag(app: AppHandle, webview: Webview, state: State<'_, Island>, id: String, name: String) -> Result<(), String> {
   own_page(&webview)?;
   let core = &state.0;
-  let newest = core.history().items.first().and_then(Item::text_value);
-  let Some(text) = newest else {
-    return Ok(Cleaned { ok: false, preview: None });
+  let (png, thumb) = {
+    let history = core.history();
+    let item = history.get(&id).ok_or(GONE)?;
+    if item.kind != Kind::Image {
+      return Err("Only pictures can be dragged out.".into());
+    }
+    let png = item.data.clone().ok_or("Only a small preview of that picture is kept, so it can't be dragged out.")?;
+    (png, item.thumb.clone())
   };
-  let cleaned = clean::clean(&text).replace('\n', "\r\n");
-  if cleaned.is_empty() {
-    return Ok(Cleaned { ok: false, preview: None });
-  }
-  core.clipboard.write(Write::Text(cleaned.clone()))?;
-  core.add(Item::text(&cleaned, now()));
-  Ok(Cleaned { ok: true, preview: Some(history::text_preview(&cleaned)) })
+  let path = core.outbox.put(&id, &name, &png).map_err(|_| "That picture couldn't be saved for the drag.")?;
+  drag_file(&app, &webview, path, thumb.map(|t| t.to_vec()).unwrap_or_default())
 }
 
 #[tauri::command]
@@ -522,14 +545,18 @@ async fn shelf_remove(webview: Webview, state: State<'_, Island>, id: String) ->
 #[tauri::command]
 async fn shelf_drag(app: AppHandle, webview: Webview, state: State<'_, Island>, id: String) -> Result<(), String> {
   own_page(&webview)?;
-  const FAILED: &str = "The drag couldn't start.";
   let shelf = &state.0.shelf;
   let entry = shelf.resolve(&id)?;
   // The picture under the pointer: the thumbnail for an image, else the
   // file's icon.
   let picture = shelf.thumb(&entry).map(|png| png.to_vec()).or_else(|| win::shell_icon_png(&entry.path, 64)).unwrap_or_default();
+  drag_file(&app, &webview, entry.path, picture)
+}
+
+// Starts a real Windows drag of the file, with the picture under the pointer.
+fn drag_file(app: &AppHandle, webview: &Webview, path: PathBuf, picture: Vec<u8>) -> Result<(), String> {
+  const FAILED: &str = "The drag couldn't start.";
   let window = webview.window();
-  let path = entry.path;
   let (started, answer) = mpsc::channel();
   app
     .run_on_main_thread(move || {
@@ -550,28 +577,6 @@ async fn shelf_drag(app: AppHandle, webview: Webview, state: State<'_, Island>, 
   }
 }
 
-#[tauri::command]
-async fn launch_list(webview: Webview) -> Result<Vec<LaunchKey>, String> {
-  own_page(&webview)?;
-  let items = launch::file().map(|file| launch::read(&file)).unwrap_or_default();
-  Ok(items.into_iter().map(|item| LaunchKey { id: item.id, label: item.label }).collect())
-}
-
-#[tauri::command]
-async fn launch(webview: Webview, id: String) -> Result<(), String> {
-  own_page(&webview)?;
-  let items = launch::file().map(|file| launch::read(&file)).unwrap_or_default();
-  let item = items.into_iter().find(|item| item.id == id).ok_or("That launch key isn't in the list anymore.")?;
-  let opened = match launch::check(&item.target)? {
-    launch::Target::Url(url) => win::shell_open(OsStr::new(&url)),
-    launch::Target::Path(path) => win::shell_open(path.as_os_str()),
-  };
-  if !opened {
-    return Err("Windows couldn't open that.".into());
-  }
-  Ok(())
-}
-
 /// The commands, for the app's invoke handler. The same names are listed in
 /// build.rs, which makes a permission for each.
 pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
@@ -583,7 +588,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
     clip_pin,
     clip_remove,
     clip_clear,
-    clip_clean,
+    clip_drag,
     grab_text,
     shelf_list,
     shelf_save,
@@ -591,8 +596,6 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
     shelf_show,
     shelf_remove,
     shelf_drag,
-    launch_list,
-    launch,
   ]
 }
 

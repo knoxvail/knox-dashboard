@@ -1,5 +1,5 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: Rim (deal 2/3, seed personal-control-room-one-0aa1·7148b08f·2026-12-18·r0) · redesign: full
- * nav: a deck, the tools docked at its left, the readings, a clock two rows tall against the date, then one strip with the views as keys and the song under the date · signature: the map as the one open box on the board, goals as rings and projects as small nodes, with every box able to open and fill the board · states: loading, empty, disconnected, full
+ * nav: a deck, the screenshots and the shelf docked at its left, the readings, a clock two rows tall against the date, then one strip with the views as keys and the song under the date · signature: the map as the one open box on the board, goals as rings and projects as small nodes, with every box able to open and fill the board · states: loading, empty, disconnected, full
  * axes: dark/didone-with-geometric/warm · posture: committed · rim: night, with station and a derived daylight set on the theme button · faces: Bodoni Moda figures, Lexend Giga capitals for titles, Jost for reading, picked by the owner from a specimen · material: one slab ruled into square boxes, smoked in a browser and frosted by the window in the desktop app, at the owner's word · analog: the views as hardware keys with the one showing pressed in, the track as a dial with a needle at now, levels drawn as ticks, all of it still · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S5 R4 V3 · weakest: V, the owner asked for the plainest build first, so nothing here moves and nothing decorates */
 /* Hallmark · answered F4 · the pressed view key is a state, not an action, and the deck's two keys are outlined, so each window keeps one filled action */
@@ -561,7 +561,7 @@ button.index-head:hover .t, .index-head[aria-pressed="true"] .t { text-decoratio
 @keyframes modalIn { from { opacity: 1; } to { opacity: 1; } }
 @keyframes toastIn { from { opacity: 1; } to { opacity: 1; } }
 
-.cc-foot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; min-height: var(--foot-h); min-width: 0; overflow: hidden; border-top: 1px solid var(--rim-section); }
+.cc-foot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: stretch; min-height: var(--foot-h); min-width: 0; overflow: hidden; border-top: 1px solid var(--rim-section); }
 .cc-foot > * { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; padding: var(--space-xs) var(--space-sm); border-left: 1px solid var(--glass-rim); }
 .cc-foot > :first-child { border-left: 0; padding-left: var(--pad); }
 .cc-foot .saying { flex: 1; margin: 0; max-width: none; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--text-md); line-height: 1.3; color: var(--color-ink-2); }

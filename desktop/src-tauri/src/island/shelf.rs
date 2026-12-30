@@ -270,7 +270,8 @@ impl Shelf {
   }
 }
 
-fn create_unique(dir: &Path, name: &str) -> io::Result<(PathBuf, File)> {
+/// Makes the file, numbering the name if it is taken.
+pub fn create_unique(dir: &Path, name: &str) -> io::Result<(PathBuf, File)> {
   for n in 1..=9999 {
     let candidate = if n == 1 { name.to_string() } else { numbered(name, n) };
     let path = dir.join(&candidate);
@@ -529,7 +530,7 @@ mod tests {
         "marker.png" => {
           let png = thumb.expect("a thumbnail");
           let small = imaging::decode(&png, None).unwrap();
-          assert_eq!(small.dimensions(), (144, 96));
+          assert_eq!(small.dimensions(), (240, 160));
         }
         _ => assert!(thumb.is_none()),
       }

@@ -9,8 +9,8 @@ use image::codecs::png::{CompressionType, FilterType as PngFilter, PngEncoder};
 use image::{ExtendedColorType, ImageEncoder, ImageFormat, ImageReader, Limits, RgbaImage};
 
 /// Thumbnails are at most this tall, and at most THUMB_WIDTH wide.
-pub const THUMB_HEIGHT: u32 = 96;
-pub const THUMB_WIDTH: u32 = 256;
+pub const THUMB_HEIGHT: u32 = 160;
+pub const THUMB_WIDTH: u32 = 320;
 
 // Anything larger than this many pixels is not read at all.
 const MAX_PIXELS: u64 = 120_000_000;
@@ -332,13 +332,13 @@ mod tests {
 
   #[test]
   fn thumbnails_fit_the_box_and_never_grow() {
-    assert_eq!(thumb_size(1920, 1080), (171, 96));
-    assert_eq!(thumb_size(4000, 100), (256, 6));
+    assert_eq!(thumb_size(1920, 1080), (284, 160));
+    assert_eq!(thumb_size(4000, 100), (320, 8));
     assert_eq!(thumb_size(50, 40), (50, 40));
-    assert_eq!(thumb_size(100, 2000), (5, 96));
+    assert_eq!(thumb_size(100, 2000), (8, 160));
     let png = thumbnail_png(&sample(400, 300)).expect("a thumbnail");
     let thumb = decode(&png, Some(ImageFormat::Png)).expect("it reads");
-    assert_eq!(thumb.dimensions(), (128, 96));
+    assert_eq!(thumb.dimensions(), (213, 160));
   }
 
   #[test]

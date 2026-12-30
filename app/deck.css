@@ -79,6 +79,7 @@
   /* its line is drawn just under it, where the trays open */
   .dock { grid-area: 1 / 1; margin-bottom: 1px; box-shadow: 0 1px 0 var(--rim-section); }
   .dk-reads { grid-area: 1 / 2; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); min-width: 0; }
+  .dock:not([data-app]) + .dk-mid > .dk-reads { grid-column: 1 / span 2; }
   .dk-clock { grid-area: 1 / 3; }
   .dk-date { grid-area: 1 / 4; }
   .dk-reads, .dk-clock, .dk-date { border-bottom: 1px solid var(--rim-section); }

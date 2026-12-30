@@ -3,8 +3,8 @@ use std::time::Duration;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
 
-// The top bar tools: clipboard history, clean paste, grab text, the shelf and
-// launch keys (see src/island/mod.rs and the README).
+// The top bar tools: clipboard history, screenshots dragged out as files, grab
+// text and the shelf (see src/island/mod.rs and the README).
 #[cfg(windows)]
 mod island;
 
