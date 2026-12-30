@@ -62,6 +62,10 @@ export type Island = {
   shelfRemove(id: string): Promise<void>;
   /** starts a native drag of the file; call it while the button is still held */
   shelfDrag(id: string): Promise<void>;
+  /** hands over one of the bucket's files, to be dragged out; not in an app older than version 3 */
+  bucketPut?(id: string, name: string, bytes: Uint8Array): Promise<void>;
+  /** starts a native drag of a file handed over; call it while the button is still held */
+  bucketDrag?(id: string): Promise<void>;
 };
 
 type InvokeOptions = { headers?: Record<string, string> };
@@ -96,7 +100,7 @@ export function errorText(e: unknown): string {
   return "The app didn\u2019t answer.";
 }
 
-function wrap(invoke: Invoke): Island {
+function wrap(invoke: Invoke, version: number): Island {
   const run = (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args).then(() => undefined);
   return {
     rev: () => invoke("island_rev") as Promise<IslandRev>,
@@ -113,6 +117,10 @@ function wrap(invoke: Invoke): Island {
     shelfShow: (id) => run("shelf_show", { id }),
     shelfRemove: (id) => run("shelf_remove", { id }),
     shelfDrag: (id) => run("shelf_drag", { id }),
+    ...(version >= 3 && {
+      bucketPut: (id: string, name: string, bytes: Uint8Array) => invoke("bucket_put", bytes, { headers: { "x-id": encodeURIComponent(id), "x-name": encodeURIComponent(name) } }).then(() => undefined),
+      bucketDrag: (id: string) => run("bucket_drag", { id }),
+    }),
   };
 }
 
@@ -120,6 +128,7 @@ async function connect(): Promise<Island | null> {
   if (wantsMock()) return mockIsland();
   const invoke = bridge();
   if (!invoke) return null;
+  let version = 0;
   try {
     // an app that never answers counts as one without the tools
     const hello = (await Promise.race([
@@ -127,10 +136,11 @@ async function connect(): Promise<Island | null> {
       new Promise((_, no) => setTimeout(() => no(new Error("no answer")), 4000)),
     ])) as { version?: unknown } | null;
     if (!hello || typeof hello.version !== "number" || hello.version < 1) return null;
+    version = hello.version;
   } catch {
     return null; // an app from before the tools, or one that turned them off
   }
-  return wrap(invoke);
+  return wrap(invoke, version);
 }
 
 let asked: Promise<Island | null> | null = null;
@@ -335,6 +345,7 @@ function mockIsland(): Island {
       return Promise.reject(e);
     }
   };
+  const handed = new Map<string, string>();
   const listed = () => [...clips].sort((a, b) => b.at - a.at);
   const findFile = (key: string) => files.concat(downloads).find((f) => f.id === key);
 
@@ -405,6 +416,11 @@ function mockIsland(): Island {
     shelfDrag: (key) =>
       act("shelf_drag", () => {
         if (!findFile(key)) throw "That file isn\u2019t there anymore.";
+      }),
+    bucketPut: (key, name) => act("bucket_put", () => { handed.set(key, name); }),
+    bucketDrag: (key) =>
+      act("bucket_drag", () => {
+        if (!handed.has(key)) throw "That file isn\u2019t ready yet. Try again.";
       }),
   };
 }

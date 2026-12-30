@@ -309,7 +309,7 @@ At the left of the deck are the last three screenshots, Shelf and Grab text.
 Shelf opens one tray with the screenshots, the files and the copied text in it.
 The page draws all of it (`app/_board/dock.tsx`); this app does the work, in
 `src-tauri/src/island/`. They exist only in the app. The page first asks for
-them (`island_hello`, which answers version 2); a browser, or an app older than
+them (`island_hello`, which answers version 3); a browser, or an app older than
 the page, does not answer as it should, and the page leaves them out.
 
 - **Copied text and screenshots.** The clipboard's history. The app watches the
@@ -326,6 +326,10 @@ the page, does not answer as it should, and the page leaves them out.
   `out` folder (`outbox.rs`). What takes the drop may read the file a while
   later, so it stays for about an hour. It goes sooner when the screenshot
   leaves the history, and the folder is emptied each time the app starts.
+- **Dragging a file out of the bucket.** The page reads the file from the web
+  and hands it over (`bucket_put`), and the app writes it to its `bucket` folder
+  and starts the drag (`bucket_drag`). It is kept as long as a screenshot is,
+  and marked as coming from the web, as a browser marks a download.
 - **Grab text.** Opens Windows' own snip overlay, the one Win+Shift+S opens,
   and waits 60 seconds for the snip. Windows' own text recognition reads it,
   in the languages of the Windows profile, and the text goes on the clipboard
@@ -343,6 +347,7 @@ the page, does not answer as it should, and the page leaves them out.
 | --- | --- |
 | Clipboard history | `%LOCALAPPDATA%\app.knox.dashboard\clip\`, encrypted |
 | Screenshots being dragged out | `%LOCALAPPDATA%\app.knox.dashboard\out\`, plain PNG, for about an hour |
+| Bucket files being dragged out | `%LOCALAPPDATA%\app.knox.dashboard\bucket\`, for about an hour |
 | Shelf | `%USERPROFILE%\Shelf` |
 | Newest downloads | the Downloads folder, as Windows knows it |
 

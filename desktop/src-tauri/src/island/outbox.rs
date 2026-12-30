@@ -1,8 +1,9 @@
-// Screenshots on their way out of the window. A drag hands over a real file,
-// so the picture is written as a plain PNG into the app's local data folder, in
-// "out", for as long as the drag and whatever takes it need it. The history
+// Screenshots and the bucket's files on their way out of the window. A drag hands
+// over a real file, so it is written plain into the app's local data folder
+// (screenshots in "out", the bucket's files in "bucket"), for as long as the drag
+// and whatever takes it need it. The history
 // itself is encrypted, so these files are not left lying around: the folder is
-// emptied when the app starts, a file goes when its item leaves the history,
+// emptied when the app starts, a screenshot goes when its item leaves the history,
 // and none stays longer than an hour.
 
 use std::collections::{HashMap, HashSet};
@@ -50,14 +51,14 @@ impl Outbox {
     self.sent.lock().unwrap_or_else(|e| e.into_inner())
   }
 
-  /// Writes the picture and returns its path. The same item under the same
+  /// Writes the file and returns its path. The same item under the same
   /// name gets the file it already has; another item gets a numbered name.
-  pub fn put(&self, id: &str, raw_name: &str, png: &[u8]) -> io::Result<PathBuf> {
-    let name = png_name(raw_name);
+  pub fn put(&self, id: &str, raw_name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+    let name = sanitize_name(raw_name);
     let mut sent = self.sent();
     let files = sent.entry(name.clone()).or_default();
     for old in files.iter().filter(|file| file.id == id) {
-      let whole = fs::metadata(&old.path).is_ok_and(|m| m.len() == png.len() as u64);
+      let whole = fs::metadata(&old.path).is_ok_and(|m| m.len() == bytes.len() as u64);
       if whole {
         // Its hour starts over. If that fails the file is written again below.
         let touched = fs::OpenOptions::new().write(true).open(&old.path).and_then(|file| file.set_modified(SystemTime::now()));
@@ -68,13 +69,27 @@ impl Outbox {
     }
     fs::create_dir_all(&self.dir)?;
     let (path, mut file) = create_unique(&self.dir, &name)?;
-    if let Err(e) = file.write_all(png) {
+    if let Err(e) = file.write_all(bytes) {
       drop(file);
       let _ = fs::remove_file(&path);
       return Err(e);
     }
     files.push(Sent { id: id.to_string(), path: path.clone() });
     Ok(path)
+  }
+
+  /// The file already written for this item, with its hour started over.
+  pub fn ready(&self, id: &str) -> Option<PathBuf> {
+    let sent = self.sent();
+    let path = sent.values().flatten().find(|file| file.id == id)?.path.clone();
+    fs::OpenOptions::new().write(true).open(&path).and_then(|file| file.set_modified(SystemTime::now())).ok()?;
+    Some(path)
+  }
+
+  /// Deletes the files that are too old, whoever they belong to.
+  pub fn expire(&self, now: SystemTime) {
+    let all: HashSet<String> = self.sent().values().flatten().map(|file| file.id.clone()).collect();
+    self.tidy(&all, now);
   }
 
   /// Deletes the files of items that are gone, and any that are too old. A
@@ -131,26 +146,41 @@ mod tests {
   fn an_item_reuses_its_file_and_another_gets_a_numbered_name() {
     let dir = scratch("names");
     let out = Outbox::new(dir.clone());
-    let one = out.put("1", "shot", b"first").unwrap();
+    let one = out.put("1", "shot.png", b"first").unwrap();
     assert_eq!(one, dir.join("shot.png"));
-    assert_eq!(out.put("1", "shot", b"first").unwrap(), one);
-    let two = out.put("2", "shot", b"other").unwrap();
+    assert_eq!(out.put("1", "shot.png", b"first").unwrap(), one);
+    let two = out.put("2", "shot.png", b"other").unwrap();
     assert_eq!(two, dir.join("shot (2).png"));
     assert_eq!(fs::read(&one).unwrap(), b"first");
     assert_eq!(fs::read(&two).unwrap(), b"other");
     // Gone from the folder: written again.
     fs::remove_file(&one).unwrap();
-    assert_eq!(fs::read(out.put("1", "shot", b"first").unwrap()).unwrap(), b"first");
+    assert_eq!(fs::read(out.put("1", "shot.png", b"first").unwrap()).unwrap(), b"first");
     let _ = fs::remove_dir_all(&dir);
   }
 
   #[test]
   fn the_folder_is_emptied_at_the_start() {
     let dir = scratch("start");
-    Outbox::new(dir.clone()).put("1", "shot", b"left over").unwrap();
+    Outbox::new(dir.clone()).put("1", "shot.png", b"left over").unwrap();
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
     Outbox::new(dir.clone());
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn a_ready_file_is_found_by_its_item_until_it_is_an_hour_old() {
+    let dir = scratch("ready");
+    let out = Outbox::new(dir.clone());
+    assert!(out.ready("a").is_none());
+    let path = out.put("a", r"..\..\plan.pdf", b"%PDF").unwrap();
+    assert_eq!(path, dir.join("plan.pdf"));
+    assert_eq!(out.ready("a"), Some(path.clone()));
+    out.expire(SystemTime::now());
+    assert!(path.exists());
+    out.expire(SystemTime::now() + KEEP + Duration::from_secs(60));
+    assert!(!path.exists() && out.ready("a").is_none());
     let _ = fs::remove_dir_all(&dir);
   }
 

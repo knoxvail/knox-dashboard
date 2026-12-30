@@ -20,8 +20,8 @@ export type ActionItem = { id: string; title: string; notes?: string; plan?: str
 // how it is going; `finish` is what done means, and only Knox writes that. No
 // goal carries a score: nobody else can say how far along it is.
 export type Goal = { id: string; title: string; notes?: string; finish?: string; order?: number | null; priority?: boolean };
-// The bucket Knox and Blake share (/api/blake): files, links and short notes
-// either of them put in. `by` says who: K from this board, B from Blake's page.
+// The bucket (/api/blake): files, links and short notes put in here or on the
+// page people send from. `by` says which, for New: K from this board, B from there.
 // `note` is "" when there is none; a note on its own has no files.
 export type BucketFile = { id: string; name: string; url: string; kind: "file" | "image" | "link" };
 export type BucketItem = { id: string; by: "K" | "B"; note: string; files: BucketFile[]; created: string };
