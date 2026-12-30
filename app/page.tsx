@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef, forwardRef, useImperativeHandle } from "react";
-import { DoneButton, ExpandButton, Icon, PANES, Star, htmlToText, isTextField, onLocalDay, readBoardCache, readVault, writeBoardCache } from "./_board/kit";
+import { DoneButton, ExpandButton, Icon, PANES, Star, htmlToText, isTextField, justDismissed, onLocalDay, readBoardCache, readVault, writeBoardCache } from "./_board/kit";
 import type { ActionItem, ChecklistItem, Email, Goal, PaneKey, Project, SavedLink, Task, Verse } from "./_board/kit";
 import { DeckDate, DeckMiddle } from "./_board/deck";
 import { Dock, FootKey } from "./_board/dock";
@@ -15,6 +15,9 @@ import { BucketPane, useBucket } from "./_board/bucket";
 import { keyClick } from "./_board/sound";
 import { MusicPane, StripPlayer, useSpotify } from "./_board/music";
 import { WindowKeys } from "./_board/frame";
+
+// Any window over the board, the bucket's viewer among them.
+const windowUp = () => !!document.querySelector(".scrim");
 
 // One row of the queue. Click the title to open it; drag it to reorder, onto
 // Today, or onto the map. The buttons that show on hover put it at the top of
@@ -265,8 +268,8 @@ const AddTaskInput = forwardRef<AddHandle, { onAdd: (title: string) => Promise<u
         value={value}
         onChange={e => setValue(e.target.value)}
         onKeyDown={e => { if (e.key === "Enter") submit(); if (e.key === "Escape") { e.stopPropagation(); setOpen(false); setValue(""); } }}
-        // auto-collapse when you click away and nothing was typed
-        onBlur={() => { if (!value.trim()) { setOpen(false); setValue(""); } }}
+        // a press elsewhere closes it; words not saved yet wait in it for the next time
+        onBlur={(e) => { if (!wrapRef.current?.contains(e.relatedTarget as Node)) setOpen(false); }}
         placeholder={placeholder}
         aria-label={placeholder}
         style={{ flex: 1 }}
@@ -885,11 +888,18 @@ function Dashboard() {
 
   // Alt and a digit opens a box, in the order the selector lists them. Alt
   // and 0 puts the board back, and so does Escape when no window is open.
+  // A press on the board around an opened box puts the box back: anywhere that is
+  // not in it, not beside it to be used (Today), and not a key of its own.
+  const pressedOut = useRef(false);
+  const isOutside = (e: React.SyntheticEvent) => {
+    const at = e.target as Element;
+    return e.currentTarget.contains(at) && !at.closest(".is-open, .cc-today, [data-pane=music], a, button, input, select, textarea, label, [role=button], [role=dialog], [role=slider], .tray, .dock");
+  };
   const openPaneRef = useRef(openPane);
   openPaneRef.current = openPane;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (modalOpenRef.current) return;
+      if (modalOpenRef.current || windowUp()) return;
       const digit = e.altKey && !e.ctrlKey && !e.metaKey ? /^Digit([0-6])$/.exec(e.code) : null;
       if (digit) {
         e.preventDefault();
@@ -912,7 +922,7 @@ function Dashboard() {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key.length !== 1 || e.key === "/" || e.key === "`" || e.key === " ") return;
-      if (modalOpenRef.current) return;
+      if (modalOpenRef.current || windowUp()) return;
       const a = document.activeElement as HTMLElement | null;
       if (isTextField(a)) return;
       // a button or a row keeps the focus after a click, but only Space and Enter
@@ -1718,7 +1728,7 @@ function Dashboard() {
   const shownVerse = allVerses[verseIndex] || verse;
 
   return (
-    <div className="cc" data-open={openPane ?? undefined}>
+    <div className="cc" data-open={openPane ?? undefined} onPointerDown={(e) => { pressedOut.current = isOutside(e); }} onClick={(e) => { if (openPane && pressedOut.current && isOutside(e) && !justDismissed()) setOpenPane(null); }}>
       {/* The deck: the dock, the readings, the clock and the date
           (app/_board/dock.tsx, deck.tsx, clock.tsx). On a wide window it and
           the bar are one table, and the clock stands as tall as both. In the
@@ -1888,7 +1898,7 @@ function Dashboard() {
               <button
                 type="button"
                 className="icon-btn icon-btn--bare"
-                onClick={() => { setAphAdding(a => !a); setAphDraft(""); }}
+                onClick={() => { if (aphAdding) setAphDraft(""); setAphAdding(!aphAdding); }}
                 aria-label={aphAdding ? "Cancel the new saying" : "Add a saying"}
                 aria-expanded={aphAdding}
               ><Icon name={aphAdding ? "close" : "plus"} size={12} /></button>
@@ -1898,6 +1908,7 @@ function Dashboard() {
                   className="field"
                   value={aphDraft}
                   onChange={(e) => setAphDraft(e.target.value)}
+                  onBlur={(e) => { if (!(e.relatedTarget as Element | null)?.closest("[aria-expanded]")) setAphAdding(false); }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && aphDraft.trim()) { addAphorism(aphDraft); setAphAdding(false); setAphDraft(""); }
                     if (e.key === "Escape") { e.stopPropagation(); setAphAdding(false); setAphDraft(""); }

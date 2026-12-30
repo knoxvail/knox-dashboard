@@ -13,6 +13,9 @@ use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::DataWriter;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 
+/// The most pixels an image is enlarged to for reading: about a second's work.
+const MAX_READ: f64 = 16_000_000.0;
+
 /// How long grab text waits for the screenshot.
 pub const WAIT: Duration = Duration::from_secs(60);
 
@@ -157,20 +160,14 @@ fn recognize(image: &RgbaImage) -> Result<Vec<String>, String> {
   Ok(lines)
 }
 
-// The OCR engine takes images up to `max` pixels on a side, so larger ones are
-// scaled down. Small snips are scaled up: the engine misses text only a few
-// pixels tall.
+// The engine misses small print, so everything is read at twice its size (a
+// strip a line tall at three times), as far as `max` pixels on a side and
+// MAX_READ in all allow. Past twice, more words come out wrong than right.
 fn prepare(image: &RgbaImage, max: u32) -> RgbaImage {
   let (w, h) = image.dimensions();
-  let scale = if w > max || h > max {
-    (max as f64 / w as f64).min(max as f64 / h as f64)
-  } else if h < 40 {
-    3.0f64.min(max as f64 / w as f64).min(max as f64 / h as f64)
-  } else if h < 80 {
-    2.0f64.min(max as f64 / w as f64).min(max as f64 / h as f64)
-  } else {
-    1.0
-  };
+  let fits = (max as f64 / w as f64).min(max as f64 / h as f64);
+  let room = (MAX_READ / (w as f64 * h as f64)).sqrt().max(1.0);
+  let scale = (if h < 40 { 3.0f64 } else { 2.0 }).min(room).min(fits);
   if (scale - 1.0).abs() < f64::EPSILON {
     return image.clone();
   }
@@ -180,7 +177,7 @@ fn prepare(image: &RgbaImage, max: u32) -> RgbaImage {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
   use super::*;
   use std::ffi::c_void;
   use windows::Win32::Graphics::Gdi::{
@@ -192,7 +189,7 @@ mod tests {
   use windows::core::w;
 
   // Draws black text on white with GDI and hands back the pixels.
-  fn render(lines: &[&str], width: i32, height: i32) -> RgbaImage {
+  pub fn render(lines: &[&str], width: i32, height: i32) -> RgbaImage {
     unsafe {
       let dc = CreateCompatibleDC(None);
       let info = BITMAPINFO {
@@ -280,6 +277,11 @@ mod tests {
     assert_eq!(fitted.dimensions(), (1_000, 33));
     let small = RgbaImage::new(100, 30);
     assert_eq!(prepare(&small, 10_000).dimensions(), (300, 90));
+    let usual = RgbaImage::new(600, 400);
+    assert_eq!(prepare(&usual, 10_000).dimensions(), (1_200, 800));
+    // already past the limit: read as it is
+    let huge = RgbaImage::new(5_000, 4_000);
+    assert_eq!(prepare(&huge, 10_000).dimensions(), (5_000, 4_000));
   }
 
   #[test]

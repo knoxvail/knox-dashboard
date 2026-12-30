@@ -3,7 +3,7 @@
    two keys, cells as tall as the deck, each an icon over its word. */
 
 .dock { position: relative; display: none; min-width: 0; border-right: 1px solid var(--rim-section); }
-.dock[data-app] { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem 5.75rem; }
+.dock[data-app] { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem 6.25rem; }
 .dock-key { display: grid; grid-template-rows: 34px 18px; align-content: center; justify-items: center; align-items: center; gap: 7px; min-width: 0; min-height: calc(var(--deck-h) - 1px); padding: var(--space-3xs) 0 0; border: 0; border-left: 1px solid var(--glass-rim); background: none; color: var(--color-ink-2); font: 400 1rem/18px var(--font-body); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
 .dock-key svg { color: var(--color-ink); }
 .dock-key:hover { background: var(--color-wash-2); color: var(--color-ink); }
@@ -123,9 +123,9 @@
 
 /* With less room the words are a step smaller. Where the deck wraps, the dock
    keeps its own width. */
-@media (max-width: 88rem) { .dock[data-app] { grid-template-columns: minmax(0, 1fr) 4rem 5rem; } .dock-key { font-size: var(--text-sm); } }
+@media (max-width: 88rem) { .dock[data-app] { grid-template-columns: minmax(0, 1fr) 4rem 5.5rem; } .dock-key { font-size: var(--text-sm); } }
 @media (max-width: 75rem) { .dock[data-app] { grid-template-columns: 16rem 4rem 5rem; } }
-@media (max-width: 40rem) { .dock[data-app] { grid-template-columns: minmax(0, 1fr) 4rem 5rem; } }
+@media (max-width: 40rem) { .dock[data-app] { grid-template-columns: minmax(0, 1fr) 4rem 5.5rem; } }
 
 @media (prefers-reduced-motion: reduce) {
   .tray { animation: none; }

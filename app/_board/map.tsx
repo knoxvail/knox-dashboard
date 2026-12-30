@@ -787,6 +787,17 @@ export function MapStage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // a press anywhere off the card lets go of the chosen thing; the map itself
+  // tells a press on open ground from a drag, and its rows choose for themselves
+  useEffect(() => {
+    if (!selectedId) return;
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as Element).closest?.(".stage-card, .stage-canvas, .stage-tools, .stage-index, .toast, .scrim")) setSelectedId(null);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [selectedId]);
+
   const refit = () => { fitRef.current = true; setFitted(true); engine.current?.wake(); };
   // a new thing goes inside what is chosen, or hangs off the centre
   const into = selectedId ? refOf(built.nodes.find(n => n.id === selectedId) ?? built.nodes[0]) : null, room = into?.kind === "action" ? null : into;
@@ -840,6 +851,8 @@ export function MapStage({
     <input
       autoFocus className="field" value={draft} disabled={busy}
       onChange={(e) => setDraft(e.target.value)}
+      // a press elsewhere closes it; words not saved yet wait in it for the next time
+      onBlur={(e) => { if (!busy && !e.currentTarget.disabled && !(e.relatedTarget as Element | null)?.closest("[aria-expanded]")) setAdding(false); }}
       onKeyDown={(e) => {
         if (e.key === "Enter") { e.preventDefault(); submit(); }
         if (e.key === "Escape") { e.stopPropagation(); setAdding(false); setDraft(""); }
@@ -848,7 +861,7 @@ export function MapStage({
       aria-label={room ? `Something new inside ${sel!.label}` : "New project name"}
     />
   );
-  const addKey = adding ? addBox : <button type="button" className="btn" onClick={() => { setAdding(true); setDraft(""); }}><Icon name="plus" size={12} />Add inside</button>;
+  const addKey = adding ? addBox : <button type="button" className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={12} />Add inside</button>;
   const flagKey = sel && (
     <div className="acts flag">
       {sel.kind !== "action" && addKey}
@@ -948,7 +961,7 @@ export function MapStage({
             type="button" className="icon-btn icon-btn--bare"
             aria-label={adding ? "Cancel" : room ? `Add something inside ${sel!.label}` : "Add a project"} aria-expanded={adding}
             title={adding ? "Cancel" : room ? "Add something inside this" : "Add a project"}
-            onClick={() => { setAdding(a => !a); setDraft(""); }}
+            onClick={() => { if (adding) setDraft(""); setAdding(!adding); }}
           ><Icon name={adding ? "close" : "plus"} size={14} /></button>
           <ExpandButton name="the map" open={open} onToggle={onToggle} />
         </div>

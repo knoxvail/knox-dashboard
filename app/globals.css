@@ -265,6 +265,12 @@ button.link { padding: 0; border: 0; background: none; font: inherit; text-align
 .cc[data-open] .cc-main { grid-template-rows: minmax(0, 1fr); }
 .cc[data-open] .cc-main > :not(.cc-side, .is-open), .cc[data-open] .cc-side > :not(.is-open) { display: none; }
 .cc[data-open] .cc-main > .is-open, .cc[data-open] .cc-side > .is-open { grid-column: 1 / -1; grid-row: 1 / -1; border: 0; }
+/* the board shows around an opened box, and a press on it puts the box back */
+@media (min-width: 75.01rem) and (min-height: 40.01rem) {
+  .cc[data-open]:not([data-open="music"]) .cc-main { padding: var(--space-md) clamp(var(--space-md), 2.5vw, 3.5rem); cursor: pointer; }
+  .cc[data-open]:not([data-open="music"]) .cc-main > *, .cc[data-open] .cc-side > * { cursor: auto; }
+  .cc[data-open]:not([data-open="music"]) .cc-main > .is-open, .cc[data-open] .cc-side > .is-open { border: 1px solid var(--rim-section); }
+}
 /* Today stays up beside the open queue, so a row can still be dragged into it */
 .cc[data-open="queue"] .cc-side > .cc-today { display: flex; grid-column: 1; grid-row: 1; border-right: 1px solid var(--rim-section); }
 .cc[data-open="queue"] .cc-side > .is-open { grid-column: 2 / -1; }

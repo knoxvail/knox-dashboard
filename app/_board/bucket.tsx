@@ -1,15 +1,18 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { useNow } from "./clock";
 import { shelfFileBack, shelfFileOut, useFileDrag, useLift } from "./filedrag";
 import { errorText, useIsland } from "./island";
 import { ExpandButton, Icon, writeBoardCache } from "./kit";
 import type { BucketFile, BucketItem } from "./kit";
+import { Viewer } from "./viewer";
 
 // The bucket: where files land. Whatever is put in on the send page, or dropped
-// on the box here, shows newest first: pictures as pictures, the rest by name.
-// Each one drags out as a real file. Nothing says who put it in, and nothing
+// on the box here, shows newest first in small rows: pictures as thumbnails, the
+// rest by name. A press looks at it (viewer.tsx), and each file drags out as a
+// real one. Nothing says who put it in, and nothing
 // has a status: an item stays until it is removed, and a removed one goes to
 // Notion's trash, so it can come back. The one signal is New: what came in
 // from the send page since Knox last looked.
@@ -389,17 +392,20 @@ type FilesOut = ReturnType<typeof useFilesOut>;
 
 // ---- The box ------------------------------------------------------------------
 // One file: a picture as itself, anything else by its name. It drags out as a
-// file, and a press opens it in a new tab. A link is only a link.
-function FileOut({ file, out, onOpened }: { file: BucketFile; out: FilesOut; onOpened: () => void }) {
+// file, and a press looks at it here; with Ctrl or the middle button it opens in
+// a tab. In the viewer the same handle drags, and a press on it does nothing.
+function FileOut({ file, out, onOpened, onLook, className, children }: {
+  file: BucketFile; out: FilesOut; onOpened: () => void; onLook?: () => void; className?: string; children?: ReactNode;
+}) {
   const href = webUrl(file.url), pic = file.kind === "image", link = file.kind === "link";
-  const className = pic ? "bk-pic" : "bk-name";
-  if (!href) return <span className={className}>{file.name}</span>;
+  className ??= pic ? "bk-pic" : "bk-name";
+  if (!href) return onLook ? <button type="button" className={className} onClick={onLook}>{file.name}</button> : <span className={className}>{children}</span>;
   const { native, lift } = out;
   return (
     <a
       className={className} href={href} target="_blank" rel="noopener noreferrer"
-      title={link ? href : `${file.name}\nDrag it out as a file, or click to open it`}
-      aria-label={pic ? file.name : undefined}
+      title={link ? href : onLook ? `${file.name}\nClick to look at it, or drag it out as a file` : "Drag it out as a file"}
+      aria-label={pic && !children ? file.name : undefined}
       data-file={link ? undefined : ""}
       draggable={link || !native}
       onDragStart={link || native ? undefined : (e) => {
@@ -409,41 +415,46 @@ function FileOut({ file, out, onOpened }: { file: BucketFile; out: FilesOut; onO
       }}
       onPointerEnter={native && pic ? () => { out.hand(file).catch(() => {}); } : undefined}
       {...(native && !link ? lift.of(file) : undefined)}
-      onClick={(e) => { if (native && !link && lift.went.current) { e.preventDefault(); return; } onOpened(); }}
+      onClick={(e) => {
+        if (native && !link && lift.went.current) { e.preventDefault(); return; }
+        onOpened();
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault();
+        onLook?.();
+      }}
       onAuxClick={(e) => { if (e.button === 1) onOpened(); }}
-    >{pic ? <img src={href} alt="" draggable={false} loading="lazy" /> : file.name}</a>
+    >{children ?? (pic ? <img src={href} alt="" draggable={false} loading="lazy" /> : <span>{file.name}</span>)}</a>
   );
 }
 
 // One item: its note if it has one, its pictures side by side, its other files
-// and links by name, how long ago, New, and the key that takes it out. The small
-// box shows the first of a long run and a key to open the box for the rest.
-function Row({ item, open, now, fresh, out, onOpened, onRemove, onMore }: {
+// and links by name, how long ago, New, and the key that takes it out. A press
+// anywhere on it looks at it. The small box shows the first of a long run and a
+// key to look at the rest.
+function Row({ item, open, now, fresh, out, onOpened, onRemove, onLook }: {
   item: BucketItem; open: boolean; now: number; fresh: boolean; out: FilesOut;
-  onOpened: (id: string) => void; onRemove: (id: string) => void; onMore: () => void;
+  onOpened: (id: string) => void; onRemove: (id: string) => void; onLook: (id: string, at: number) => void;
 }) {
   const note = item.note.trim();
   const pics = item.files.filter(f => f.kind === "image"), rest = item.files.filter(f => f.kind !== "image");
-  const somePics = open ? pics : pics.slice(0, 6), someRest = open ? rest : rest.slice(0, 5);
+  const somePics = open ? pics : pics.slice(0, 6), someRest = open ? rest : rest.slice(0, 3);
   const more = item.files.length - somePics.length - someRest.length;
   const t = Date.parse(item.created);
   const age = ageOf(t, now);
   const opened = () => onOpened(item.id);
+  const look = (f?: BucketFile) => { opened(); onLook(item.id, f ? item.files.indexOf(f) : 0); };
+  const file = (f: BucketFile) => <li key={f.id}><FileOut file={f} out={out} onOpened={opened} onLook={() => look(f)} /></li>;
   return (
-    <li className="reveal-row bk-item">
+    <li className="reveal-row bk-item" onClick={(e) => { if (!(e.target as Element).closest("a, button")) look(); }}>
       <div className="bk-what">
-        {note && <p className="bk-note" title={open ? undefined : note}>{note}</p>}
+        {note && <button type="button" className="bk-note" onClick={() => look()}><span>{note}</span></button>}
         {somePics.length > 0 && (
-          <ul className="bk-pics" data-n={Math.min(3, somePics.length)}>
-            {somePics.map(f => <li key={f.id}><FileOut file={f} out={out} onOpened={opened} /></li>)}
-          </ul>
+          <ul className="bk-pics">{somePics.map(file)}</ul>
         )}
         {someRest.length > 0 && (
-          <ul className="bk-names">
-            {someRest.map(f => <li key={f.id}><FileOut file={f} out={out} onOpened={opened} /></li>)}
-          </ul>
+          <ul className="bk-names">{someRest.map(file)}</ul>
         )}
-        {more > 0 && <button type="button" className="bk-rest" onClick={onMore} aria-label={`${more} more, open the bucket to see them`}>{more} more</button>}
+        {more > 0 && <button type="button" className="bk-rest" onClick={() => look()} aria-label={`${more} more, look at them all`}>{more} more</button>}
       </div>
       <p className="bk-meta">
         <time dateTime={item.created} title={exactly(t)}><span aria-hidden="true">{age.short}</span><span className="vh">{age.words}</span></time>
@@ -473,6 +484,10 @@ export const BucketPane = memo(function BucketPane({ open, onToggle, bucket }: {
   const pick = useRef<HTMLInputElement>(null);
   const { items, state, progress, marked, newCount, toast, drop, remove, markOpened } = bucket;
   const out = useFilesOut(toast);
+  const [looking, setLooking] = useState<{ id: string; at: number } | null>(null);
+  const look = useCallback((id: string, at: number) => setLooking({ id, at }), []);
+  const shut = useCallback(() => setLooking(null), []);
+  const seen = looking && items.find(i => i.id === looking.id);
   const footText = progress ? adding(progress) : over || invited ? "Drop it in the bucket" : "Drop files or links";
 
   return (
@@ -508,7 +523,7 @@ export const BucketPane = memo(function BucketPane({ open, onToggle, bucket }: {
       {items.length ? (
         <ul className="pane-body bk-list">
           {items.map(it => (
-            <Row key={it.id} item={it} open={open} now={now} fresh={marked.has(it.id)} out={out} onOpened={markOpened} onRemove={remove} onMore={onToggle} />
+            <Row key={it.id} item={it} open={open} now={now} fresh={marked.has(it.id)} out={out} onOpened={markOpened} onRemove={remove} onLook={look} />
           ))}
         </ul>
       ) : (
@@ -541,6 +556,17 @@ export const BucketPane = memo(function BucketPane({ open, onToggle, bucket }: {
           <Icon name="out" size={12} />
         </a>
       </footer>
+
+      {seen && (
+        <Viewer
+          item={seen} at={looking.at} age={ageOf(Date.parse(seen.created), now).words}
+          href={(f) => webUrl(f.url)}
+          handle={(f, className, children) => <FileOut file={f} out={out} onOpened={() => markOpened(seen.id)} className={className}>{children}</FileOut>}
+          onAt={(at) => setLooking({ id: seen.id, at })}
+          onRemove={() => { shut(); remove(seen.id); }}
+          onClose={shut}
+        />
+      )}
     </section>
   );
 });
